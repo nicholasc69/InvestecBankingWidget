@@ -16,26 +16,6 @@ kotlin {
         }
     }
     
-    val isXcodeInstalled = System.getProperty("os.name").lowercase().contains("mac") && runCatching {
-        providers.exec {
-            commandLine("xcodebuild", "-version")
-            isIgnoreExitValue = true
-        }.result.get().exitValue == 0
-    }.getOrDefault(false)
-
-    listOf(
-        iosX64(),
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach {
-        if (isXcodeInstalled) {
-            it.binaries.framework {
-                baseName = "shared"
-                isStatic = true
-            }
-        }
-    }
-    
     sourceSets {
         commonMain.dependencies {
             implementation(libs.kotlinx.coroutines.core)
@@ -51,16 +31,9 @@ kotlin {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.play.services.wearable)
         }
-        
-        iosMain.dependencies {
-            implementation(libs.ktor.client.darwin)
-        }
     }
 }
 
 dependencies {
     add("kspAndroid", libs.androidx.room.compiler)
-    add("kspIosX64", libs.androidx.room.compiler)
-    add("kspIosArm64", libs.androidx.room.compiler)
-    add("kspIosSimulatorArm64", libs.androidx.room.compiler)
 }

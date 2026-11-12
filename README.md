@@ -1,6 +1,6 @@
 # Zebra Alex - Investec Private Banking AI Assistant & Multiplatform Suite
 
-An offline-first Kotlin Multiplatform (KMP) application suite for Investec Private Banking, supporting **Android**, **Wear OS (App & Watch Tile)**, and **iOS (SwiftUI)**. It integrates secure local database caching, biometric security, interactive financial analytics, a Jetpack Glance home screen widget, Wear OS smartwatch tiles, and an on-device AI assistant ("Alex") powered by Google LiteRT (formerly TensorFlow Lite) using Gemma.
+An offline-first Kotlin Multiplatform (KMP) application suite for Investec Private Banking, supporting **Android** and **Wear OS (App & Watch Tile)**. It integrates secure local database caching, biometric security, interactive financial analytics, a Jetpack Glance home screen widget, Wear OS smartwatch tiles, and an on-device AI assistant ("Alex") powered by Google LiteRT (formerly TensorFlow Lite) using Gemma.
 
 <p align="center">
   <img src="./images/image1.jpg" width="32%">
@@ -24,14 +24,12 @@ An offline-first Kotlin Multiplatform (KMP) application suite for Investec Priva
     - **Top Merchant Outflow Rankings**: Ranked expense breakdown by merchant frequency and volume.
     - **Account Selector Filter**: Easily toggle analytics between *All Accounts* or individual linked accounts.
 - **🌐 Kotlin Multiplatform (KMP) Architecture**:
-  - Centralized shared data layer (`shared/`) providing unified Room DB caching, API client, models, cross-platform timestamp resolution (`getCurrentTimeMillis()`), and repositories for Android, Wear OS, and iOS targets.
+  - Centralized shared data layer (`shared/`) providing unified Room DB caching, API client, models, cross-platform timestamp resolution (`getCurrentTimeMillis()`), and repositories for Android and Wear OS targets.
   - Fully compatible with Android Gradle Plugin (AGP) 9.0+ built-in Kotlin compilation with strict zero-warning enforcement (`allWarningsAsErrors = true`).
 - **⌚ Wear OS Smartwatch App & Watch Tile**:
   - Native Wear OS UI built with Wear Compose featuring account balance viewing, transaction history, and custom connection settings.
   - Quick-glance Wear OS Watch Tile ([BankTileService.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/tile/BankTileService.kt)).
   - Automated background credential sync from handheld Android app via Google Wearable DataLayer ([WearSettingsSyncHelper.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt)).
-- **🍎 Native iOS Application**:
-  - Built with SwiftUI in `iosApp/` consuming the KMP shared framework for consistent financial data, caching, and custom dark UI styling across platforms.
 - **🏦 Investec OpenAPI Integration**: 
   - Retrieves accounts, real-time balances, transaction postings, and credit cards.
   - Supports transferring funds and paying configured beneficiaries.
@@ -69,8 +67,6 @@ The codebase is organized into key modules:
   - [WearBankingAppUi.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/wear/presentation/WearBankingAppUi.kt) - Wear Compose UI entry point.
   - `transactions/`: Screens for Account Picker, Transactions List, Details, and Connection Settings.
   - [WearSettingsListenerService.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/wear/service/WearSettingsListenerService.kt) - Listens for incoming credential sync events from the Android handheld app.
-- **`iosApp/`**: Native iOS Application
-  - [ContentView.swift](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/iosApp/iosApp/ContentView.swift) - SwiftUI user interface consuming the KMP `shared` framework.
 
 ---
 
@@ -78,7 +74,6 @@ The codebase is organized into key modules:
 
 ### 1. Prerequisites
 - **Android Studio** (Ladybug / Koala or newer recommended).
-- **Xcode** (15+ for running the iOS target).
 - **Android SDK 35/36** target compatibility.
 - An emulator or physical device supporting **Biometric Authentication**.
 
@@ -103,7 +98,6 @@ To connect to your live Investec accounts:
 ### 4. Building Project Targets
 - **Android Handheld App**: `./gradlew :app:assembleDebug`
 - **Wear OS Smartwatch App**: `./gradlew :wear:assembleDebug`
-- **iOS App**: Open `iosApp/iosApp.xcodeproj` in Xcode and build/run `iosApp`.
 
 ---
 
@@ -125,8 +119,6 @@ The project is integrated with:
 - [x] **Kotlin Multiplatform (KMP) Shared Data Core**
 - [x] **Financial Analytics & Compose Canvas Charts**
 - [x] **Wear OS Smartwatch App & Watch Tile**
-- [x] **iOS Native SwiftUI Application**
-- [ ] **iOS Chat Implementation**
 
 ---
 
