@@ -12,6 +12,7 @@ import com.example.data.ai.BankingToolSet
 import com.example.data.ai.LiteRtEngineManager
 import com.example.data.ai.ModelDownloadManager
 import com.example.data.ai.ModelInfo
+import com.example.data.model.BankAccountEntity
 import com.example.data.repository.BankRepository
 import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
@@ -20,7 +21,10 @@ import com.google.ai.edge.litertlm.Engine
 import com.google.ai.edge.litertlm.tool
 import dagger.hilt.android.lifecycle.HiltViewModel
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
@@ -50,6 +54,22 @@ class ChatViewModel @Inject constructor(
 
     val selectedModelId: StateFlow<String> = downloadManager.selectedModelId
     val downloadStates = downloadManager.downloadStates
+
+    val accounts: StateFlow<List<BankAccountEntity>> = repository.getAccountsFlow()
+        .map { allAccounts ->
+            val selectedProfileId = repository.getSelectedProfileId()
+            val profileAccounts = if (!selectedProfileId.isNullOrBlank()) {
+                allAccounts.filter { it.profileId == selectedProfileId }
+            } else {
+                allAccounts
+            }
+            if (profileAccounts.isNotEmpty()) profileAccounts else allAccounts
+        }
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5000),
+            initialValue = emptyList()
+        )
 
     private var engine: Engine? = null
     private var conversation: Conversation? = null
@@ -181,6 +201,14 @@ class ChatViewModel @Inject constructor(
 
     fun onInputTextChanged(text: String) {
         inputText = text
+    }
+
+    fun sendQuickPrompt(prompt: String) {
+        if (prompt.isBlank()) return
+        inputText = prompt
+        if (!isInitializing && conversation != null) {
+            sendMessage()
+        }
     }
 
     fun sendMessage() {

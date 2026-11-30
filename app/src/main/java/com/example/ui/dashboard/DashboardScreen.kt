@@ -1,7 +1,5 @@
 package com.example.ui.dashboard
 
-import com.example.R
-import androidx.compose.ui.res.painterResource
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.expandVertically
@@ -21,14 +19,19 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
@@ -47,6 +50,8 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -63,8 +68,6 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
-import androidx.compose.material3.DropdownMenu
-import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -78,21 +81,26 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.example.R
 import com.example.data.model.BankAccountEntity
 import com.example.data.model.TransactionEntity
 import com.example.data.repository.BankRepository
+import com.example.ui.adaptive.HingeAwareTwoPane
+import com.example.ui.adaptive.TabletopSplitLayout
+import com.example.ui.adaptive.currentFoldableWindowState
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
-import androidx.compose.ui.platform.LocalLocale
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -100,6 +108,7 @@ fun DashboardScreen(
     viewModel: DashboardViewModel,
     modifier: Modifier = Modifier
 ) {
+    val foldableState = currentFoldableWindowState()
     val uiState by viewModel.uiState.collectAsState()
     val transactions by viewModel.selectedAccountTransactions.collectAsState()
     val isRefreshing by viewModel.isRefreshing.collectAsState()
@@ -115,14 +124,10 @@ fun DashboardScreen(
 
     // Professional Polish Color Palette Definitions
     val backgroundLight = remember { Color(0xFFF3F4F9) }
-    val cardSurface = remember { Color(0xFFFDFBFF) }
-    val cardBorder = remember { Color(0xFFC4C6D0) }
     val textPrimary = remember { Color(0xFF1A1C1E) }
     val textSecondary = remember { Color(0xFF44474E) }
-    val textMuted = remember { Color(0xFF74777F) }
     val accentContainer = remember { Color(0xFFD6E3FF) }
     val accentOnContainer = remember { Color(0xFF001B3E) }
-    val greenCredit = remember { Color(0xFF116D34) }
     val redDebit = remember { Color(0xFFBA1A1A) }
 
     val snackbarHostState = remember { SnackbarHostState() }
@@ -156,11 +161,13 @@ fun DashboardScreen(
                         }
                         Spacer(modifier = Modifier.width(10.dp))
                         Text(
-                            "Investec Private Banking",
+                            text = "Investec Private Banking",
                             fontWeight = FontWeight.Bold,
                             color = textPrimary,
                             fontFamily = FontFamily.SansSerif,
-                            fontSize = 18.sp
+                            fontSize = if (foldableState.isCoverCompact) 16.sp else 18.sp,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 },
@@ -209,26 +216,26 @@ fun DashboardScreen(
                 .background(backgroundLight)
                 .padding(padding)
         ) {
-            AnimatedVisibility(
-                visible = showSettings,
-                enter = expandVertically(animationSpec = tween(300)) + fadeIn(),
-                exit = shrinkVertically(animationSpec = tween(300)) + fadeOut()
-            ) {
-                CredentialsSettingsForm(
-                    useSandbox = useSandbox,
-                    clientId = clientId,
-                    clientSecret = clientSecret,
-                    apiKey = apiKey,
-                    onSave = { sb, cid, secret, key ->
-                        viewModel.updateSettings(sb, cid, secret, key)
-                        showSettings = false
-                    },
-                    onCancel = { showSettings = false }
-                )
-            }
-
             when (val state = uiState) {
                 is DashboardUiState.Loading -> {
+                    AnimatedVisibility(
+                        visible = showSettings,
+                        enter = expandVertically(animationSpec = tween(300)) + fadeIn(),
+                        exit = shrinkVertically(animationSpec = tween(300)) + fadeOut()
+                    ) {
+                        CredentialsSettingsForm(
+                            useSandbox = useSandbox,
+                            clientId = clientId,
+                            clientSecret = clientSecret,
+                            apiKey = apiKey,
+                            isCompactScreen = foldableState.isCoverCompact,
+                            onSave = { sb, cid, secret, key ->
+                                viewModel.updateSettings(sb, cid, secret, key)
+                                showSettings = false
+                            },
+                            onCancel = { showSettings = false }
+                        )
+                    }
                     Box(
                         modifier = Modifier
                             .fillMaxSize()
@@ -254,213 +261,329 @@ fun DashboardScreen(
                     val selectedProfileId = state.selectedProfileId
 
                     if (accounts.isEmpty()) {
+                        AnimatedVisibility(
+                            visible = showSettings,
+                            enter = expandVertically(animationSpec = tween(300)) + fadeIn(),
+                            exit = shrinkVertically(animationSpec = tween(300)) + fadeOut()
+                        ) {
+                            CredentialsSettingsForm(
+                                useSandbox = useSandbox,
+                                clientId = clientId,
+                                clientSecret = clientSecret,
+                                apiKey = apiKey,
+                                isCompactScreen = foldableState.isCoverCompact,
+                                onSave = { sb, cid, secret, key ->
+                                    viewModel.updateSettings(sb, cid, secret, key)
+                                    showSettings = false
+                                },
+                                onCancel = { showSettings = false }
+                            )
+                        }
                         EmptyStateView(
                             onRefresh = { viewModel.refreshData() },
                             onOpenSettings = { showSettings = true }
                         )
                     } else {
-                        LazyColumn(
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .padding(horizontal = 16.dp),
-                            verticalArrangement = Arrangement.spacedBy(16.dp)
-                        ) {
-                            // Section: Profile Selection Dropdown
-                            item {
-                                Spacer(modifier = Modifier.height(12.dp))
-                                var expanded by remember { mutableStateOf(false) }
-                                val currentProfileName = profiles.find { it.first == selectedProfileId }?.second ?: "Default Profile"
-
-                                Box(
+                        when {
+                            // 1. Samsung Flex / Tabletop Mode (Horizontal Hinge)
+                            foldableState.isTabletop -> {
+                                TabletopSplitLayout(
+                                    state = foldableState,
                                     modifier = Modifier
-                                        .fillMaxWidth()
-                                ) {
-                                    Card(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(12.dp))
-                                            .clickable { expanded = true },
-                                        colors = CardDefaults.cardColors(containerColor = cardSurface),
-                                        border = BorderStroke(1.dp, cardBorder)
-                                    ) {
-                                        Row(
+                                        .fillMaxSize()
+                                        .padding(horizontal = foldableState.horizontalPadding)
+                                        .testTag("dashboard_tabletop_layout"),
+                                    topContent = {
+                                        Column(
                                             modifier = Modifier
-                                                .fillMaxWidth()
-                                                .padding(16.dp),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
+                                                .fillMaxSize()
+                                                .verticalScroll(rememberScrollState()),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
                                         ) {
-                                            Column {
-                                                Text(
-                                                    text = "Select Profile",
-                                                    color = textMuted,
-                                                    fontSize = 11.sp,
-                                                    fontWeight = FontWeight.Bold
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                            if (selectedAccount != null) {
+                                                BalanceDetailedMetricsCard(account = selectedAccount)
+                                            }
+                                            Spacer(modifier = Modifier.height(4.dp))
+                                        }
+                                    },
+                                    bottomContent = {
+                                        LazyColumn(
+                                            modifier = Modifier.fillMaxSize(),
+                                            verticalArrangement = Arrangement.spacedBy(12.dp)
+                                        ) {
+                                            if (showSettings) {
+                                                item(key = "settings_form") {
+                                                    CredentialsSettingsForm(
+                                                        useSandbox = useSandbox,
+                                                        clientId = clientId,
+                                                        clientSecret = clientSecret,
+                                                        apiKey = apiKey,
+                                                        isCompactScreen = false,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        onSave = { sb, cid, secret, key ->
+                                                            viewModel.updateSettings(sb, cid, secret, key)
+                                                            showSettings = false
+                                                        },
+                                                        onCancel = { showSettings = false }
+                                                    )
+                                                }
+                                            }
+                                            item(key = "profile_selector") {
+                                                ProfileSelectorCard(
+                                                    profiles = profiles,
+                                                    selectedProfileId = selectedProfileId,
+                                                    onSelectProfile = { viewModel.selectProfile(it) }
                                                 )
-                                                Spacer(modifier = Modifier.height(2.dp))
+                                            }
+                                            item(key = "accounts_row") {
+                                                LazyRow(
+                                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                                                    modifier = Modifier.fillMaxWidth()
+                                                ) {
+                                                    items(
+                                                        items = accounts,
+                                                        key = { it.accountId }
+                                                    ) { account ->
+                                                        BankAccountGlossyCard(
+                                                            account = account,
+                                                            isSelected = account.accountId == selectedAccount?.accountId,
+                                                            onSelect = { viewModel.selectAccount(account.accountId) }
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            if (selectedAccount != null) {
+                                                item(key = "tx_header") {
+                                                    TransactionsHeaderBanner(selectedAccount = selectedAccount)
+                                                }
+                                                if (transactions.isEmpty()) {
+                                                    item(key = "tx_empty") { EmptyTransactionsCard() }
+                                                } else {
+                                                    items(
+                                                        items = transactions,
+                                                        key = { it.uuid ?: "tx_${it.id}" }
+                                                    ) { tx ->
+                                                        TransactionRow(
+                                                            transaction = tx,
+                                                            currencySymbol = getCurrencySymbol(selectedAccount.currency)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            item(key = "bottom_spacer") {
+                                                Spacer(modifier = Modifier.height(16.dp))
+                                            }
+                                        }
+                                    }
+                                )
+                            }
+
+                            // 2. Galaxy Z Fold 8 Main Inner Screen & Book Mode (Two-Pane Master-Detail)
+                            foldableState.isDualPaneCapable -> {
+                                HingeAwareTwoPane(
+                                    state = foldableState,
+                                    defaultStartWeight = 0.43f,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = foldableState.horizontalPadding),
+                                    startPane = {
+                                        // Master Pane: Profile + Settings + Vertical Accounts List
+                                        LazyColumn(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .testTag("dashboard_master_pane"),
+                                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                        ) {
+                                            item(key = "master_top_spacer") {
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                            }
+                                            if (showSettings) {
+                                                item(key = "master_settings") {
+                                                    CredentialsSettingsForm(
+                                                        useSandbox = useSandbox,
+                                                        clientId = clientId,
+                                                        clientSecret = clientSecret,
+                                                        apiKey = apiKey,
+                                                        isCompactScreen = false,
+                                                        modifier = Modifier.fillMaxWidth(),
+                                                        onSave = { sb, cid, secret, key ->
+                                                            viewModel.updateSettings(sb, cid, secret, key)
+                                                            showSettings = false
+                                                        },
+                                                        onCancel = { showSettings = false }
+                                                    )
+                                                }
+                                            }
+                                            item(key = "master_profile") {
+                                                ProfileSelectorCard(
+                                                    profiles = profiles,
+                                                    selectedProfileId = selectedProfileId,
+                                                    onSelectProfile = { viewModel.selectProfile(it) }
+                                                )
+                                            }
+                                            item(key = "master_accounts_title") {
                                                 Text(
-                                                    text = currentProfileName,
-                                                    color = textPrimary,
-                                                    fontSize = 15.sp,
+                                                    text = "Your Accounts (${accounts.size})",
+                                                    color = textSecondary,
+                                                    fontSize = 14.sp,
                                                     fontWeight = FontWeight.Bold
                                                 )
                                             }
-                                            Icon(
-                                                imageVector = Icons.Default.KeyboardArrowDown,
-                                                contentDescription = "Select Profile",
-                                                tint = textSecondary
-                                            )
+                                            items(
+                                                items = accounts,
+                                                key = { it.accountId }
+                                            ) { account ->
+                                                BankAccountGlossyCard(
+                                                    account = account,
+                                                    isSelected = account.accountId == selectedAccount?.accountId,
+                                                    isFullWidth = true,
+                                                    cardHeight = 140.dp,
+                                                    onSelect = { viewModel.selectAccount(account.accountId) }
+                                                )
+                                            }
+                                            item(key = "master_bottom_spacer") {
+                                                Spacer(modifier = Modifier.height(24.dp))
+                                            }
                                         }
-                                    }
-
-                                    DropdownMenu(
-                                        expanded = expanded,
-                                        onDismissRequest = { expanded = false },
-                                        modifier = Modifier
-                                            .fillMaxWidth(0.9f)
-                                            .background(cardSurface)
-                                    ) {
-                                        profiles.forEach { (profileId, profileName) ->
-                                            DropdownMenuItem(
-                                                text = {
-                                                    Text(
-                                                        text = profileName,
-                                                        fontWeight = if (profileId == selectedProfileId) FontWeight.Bold else FontWeight.Normal,
-                                                        color = textPrimary
-                                                    )
-                                                },
-                                                onClick = {
-                                                    viewModel.selectProfile(profileId)
-                                                    expanded = false
+                                    },
+                                    endPane = {
+                                        // Detail Pane: Selected Account Metrics + Recent Postings
+                                        LazyColumn(
+                                            modifier = Modifier
+                                                .fillMaxSize()
+                                                .testTag("dashboard_detail_pane"),
+                                            verticalArrangement = Arrangement.spacedBy(14.dp)
+                                        ) {
+                                            item(key = "detail_top_spacer") {
+                                                Spacer(modifier = Modifier.height(8.dp))
+                                            }
+                                            if (selectedAccount != null) {
+                                                item(key = "detail_balance") {
+                                                    BalanceDetailedMetricsCard(account = selectedAccount)
                                                 }
-                                            )
+                                                item(key = "detail_tx_header") {
+                                                    TransactionsHeaderBanner(selectedAccount = selectedAccount)
+                                                }
+                                                if (transactions.isEmpty()) {
+                                                    item(key = "detail_tx_empty") {
+                                                        EmptyTransactionsCard()
+                                                    }
+                                                } else {
+                                                    items(
+                                                        items = transactions,
+                                                        key = { it.uuid ?: "tx_${it.id}" }
+                                                    ) { tx ->
+                                                        TransactionRow(
+                                                            transaction = tx,
+                                                            currencySymbol = getCurrencySymbol(selectedAccount.currency)
+                                                        )
+                                                    }
+                                                }
+                                            }
+                                            item(key = "detail_bottom_spacer") {
+                                                Spacer(modifier = Modifier.height(24.dp))
+                                            }
                                         }
                                     }
-                                }
-                            }
-
-                            // Section: Horizontal Bank Accounts Card List
-                            item {
-                                Text(
-                                    text = "Your Accounts",
-                                    color = textSecondary,
-                                    fontSize = 14.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    modifier = Modifier.padding(bottom = 6.dp)
                                 )
-                                LazyRow(
-                                    horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    items(accounts) { account ->
-                                        val isCurrent =
-                                            account.accountId == selectedAccount?.accountId
-                                        BankAccountGlossyCard(
-                                            account = account,
-                                            isSelected = isCurrent,
-                                            onSelect = { viewModel.selectAccount(account.accountId) }
-                                        )
-                                    }
-                                }
                             }
 
-                            // Selected Account Info Details
-                            if (selectedAccount != null) {
-                                item {
-                                    BalanceDetailedMetricsCard(
-                                        account = selectedAccount
+                            // 3. Galaxy Z Fold 8 5.5" Cover Screen (Compact Single-Column)
+                            else -> {
+                                AnimatedVisibility(
+                                    visible = showSettings,
+                                    enter = expandVertically(animationSpec = tween(300)) + fadeIn(),
+                                    exit = shrinkVertically(animationSpec = tween(300)) + fadeOut()
+                                ) {
+                                    CredentialsSettingsForm(
+                                        useSandbox = useSandbox,
+                                        clientId = clientId,
+                                        clientSecret = clientSecret,
+                                        apiKey = apiKey,
+                                        isCompactScreen = true,
+                                        onSave = { sb, cid, secret, key ->
+                                            viewModel.updateSettings(sb, cid, secret, key)
+                                            showSettings = false
+                                        },
+                                        onCancel = { showSettings = false }
                                     )
                                 }
 
-                                // Section: Transactions header
-                                item {
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Box(
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .clip(RoundedCornerShape(8.dp))
-                                            .background(Color(0xFFF1F3F9))
-                                            .padding(horizontal = 16.dp, vertical = 10.dp)
-                                    ) {
-                                        Row(
-                                            modifier = Modifier.fillMaxWidth(),
-                                            horizontalArrangement = Arrangement.SpaceBetween,
-                                            verticalAlignment = Alignment.CenterVertically
-                                        ) {
-                                            Text(
-                                                text = "RECENT TRANSACTIONS",
-                                                color = textSecondary,
-                                                fontSize = 11.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                letterSpacing = 1.2.sp
-                                            )
+                                LazyColumn(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = foldableState.horizontalPadding)
+                                        .testTag("dashboard_cover_column"),
+                                    verticalArrangement = Arrangement.spacedBy(14.dp)
+                                ) {
+                                    item(key = "cover_profile") {
+                                        Spacer(modifier = Modifier.height(8.dp))
+                                        ProfileSelectorCard(
+                                            profiles = profiles,
+                                            selectedProfileId = selectedProfileId,
+                                            onSelectProfile = { viewModel.selectProfile(it) }
+                                        )
+                                    }
 
-                                            // KYC status pill
-                                            Box(
-                                                modifier = Modifier
-                                                    .clip(RoundedCornerShape(20.dp))
-                                                    .background(
-                                                        if (selectedAccount.kycCompliant) Color(
-                                                            0xFFE8F5E9
-                                                        ) else Color(0xFFFFEBEE)
-                                                    )
-                                                    .padding(horizontal = 8.dp, vertical = 2.dp)
-                                            ) {
-                                                Text(
-                                                    text = if (selectedAccount.kycCompliant) "KYC COMPLIANT" else "KYC PENDING",
-                                                    color = if (selectedAccount.kycCompliant) greenCredit else redDebit,
-                                                    fontSize = 8.sp,
-                                                    fontWeight = FontWeight.Bold
+                                    item(key = "cover_accounts") {
+                                        Text(
+                                            text = "Your Accounts",
+                                            color = textSecondary,
+                                            fontSize = 14.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            modifier = Modifier.padding(bottom = 6.dp)
+                                        )
+                                        LazyRow(
+                                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                            modifier = Modifier.fillMaxWidth()
+                                        ) {
+                                            items(
+                                                items = accounts,
+                                                key = { it.accountId }
+                                            ) { account ->
+                                                BankAccountGlossyCard(
+                                                    account = account,
+                                                    isSelected = account.accountId == selectedAccount?.accountId,
+                                                    cardWidth = 228.dp,
+                                                    cardHeight = 148.dp,
+                                                    onSelect = { viewModel.selectAccount(account.accountId) }
                                                 )
                                             }
                                         }
                                     }
-                                }
 
-                                // List transactions
-                                if (transactions.isEmpty()) {
-                                    item {
-                                        Card(
-                                            colors = CardDefaults.cardColors(containerColor = cardSurface),
-                                            shape = RoundedCornerShape(20.dp),
-                                            border = BorderStroke(1.dp, cardBorder),
-                                            modifier = Modifier.fillMaxWidth()
-                                        ) {
-                                            Box(
-                                                modifier = Modifier
-                                                    .fillMaxWidth()
-                                                    .padding(24.dp),
-                                                contentAlignment = Alignment.Center
-                                            ) {
-                                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                                    Icon(
-                                                        Icons.Default.Info,
-                                                        contentDescription = null,
-                                                        tint = textMuted,
-                                                        modifier = Modifier.size(32.dp)
-                                                    )
-                                                    Spacer(modifier = Modifier.height(8.dp))
-                                                    Text(
-                                                        "No recent transaction postings found for this account.",
-                                                        color = textSecondary,
-                                                        fontSize = 12.sp
-                                                    )
-                                                }
+                                    if (selectedAccount != null) {
+                                        item(key = "cover_balance_detail") {
+                                            BalanceDetailedMetricsCard(account = selectedAccount)
+                                        }
+
+                                        item(key = "cover_tx_header") {
+                                            Spacer(modifier = Modifier.height(2.dp))
+                                            TransactionsHeaderBanner(selectedAccount = selectedAccount)
+                                        }
+
+                                        if (transactions.isEmpty()) {
+                                            item(key = "cover_tx_empty") {
+                                                EmptyTransactionsCard()
+                                            }
+                                        } else {
+                                            items(
+                                                items = transactions,
+                                                key = { it.uuid ?: "tx_${it.id}" }
+                                            ) { tx ->
+                                                TransactionRow(
+                                                    transaction = tx,
+                                                    currencySymbol = getCurrencySymbol(selectedAccount.currency)
+                                                )
                                             }
                                         }
                                     }
-                                } else {
-                                    items(transactions) { tx ->
-                                        TransactionRow(
-                                            transaction = tx,
-                                            currencySymbol = getCurrencySymbol(selectedAccount.currency)
-                                        )
+
+                                    item(key = "cover_bottom_spacer") {
+                                        Spacer(modifier = Modifier.height(24.dp))
                                     }
                                 }
-                            }
-
-                            item {
-                                Spacer(modifier = Modifier.height(24.dp))
                             }
                         }
                     }
@@ -508,6 +631,173 @@ fun DashboardScreen(
     }
 }
 
+@Composable
+private fun ProfileSelectorCard(
+    profiles: List<Pair<String, String>>,
+    selectedProfileId: String?,
+    onSelectProfile: (String) -> Unit
+) {
+    val cardSurface = Color(0xFFFDFBFF)
+    val cardBorder = Color(0xFFC4C6D0)
+    val textPrimary = Color(0xFF1A1C1E)
+    val textSecondary = Color(0xFF44474E)
+    val textMuted = Color(0xFF74777F)
+
+    var expanded by remember { mutableStateOf(false) }
+    val currentProfileName = profiles.find { it.first == selectedProfileId }?.second ?: "Default Profile"
+
+    Box(modifier = Modifier.fillMaxWidth()) {
+        Card(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(12.dp))
+                .clickable { expanded = true },
+            colors = CardDefaults.cardColors(containerColor = cardSurface),
+            border = BorderStroke(1.dp, cardBorder)
+        ) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(14.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Select Profile",
+                        color = textMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = currentProfileName,
+                        color = textPrimary,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+                Icon(
+                    imageVector = Icons.Default.KeyboardArrowDown,
+                    contentDescription = "Select Profile",
+                    tint = textSecondary
+                )
+            }
+        }
+
+        DropdownMenu(
+            expanded = expanded,
+            onDismissRequest = { expanded = false },
+            modifier = Modifier
+                .widthIn(min = 220.dp, max = 360.dp)
+                .background(cardSurface)
+        ) {
+            profiles.forEach { (profileId, profileName) ->
+                DropdownMenuItem(
+                    text = {
+                        Text(
+                            text = profileName,
+                            fontWeight = if (profileId == selectedProfileId) FontWeight.Bold else FontWeight.Normal,
+                            color = textPrimary
+                        )
+                    },
+                    onClick = {
+                        onSelectProfile(profileId)
+                        expanded = false
+                    }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun TransactionsHeaderBanner(selectedAccount: BankAccountEntity) {
+    val textSecondary = Color(0xFF44474E)
+    val greenCredit = Color(0xFF116D34)
+    val redDebit = Color(0xFFBA1A1A)
+
+    Box(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(8.dp))
+            .background(Color(0xFFF1F3F9))
+            .padding(horizontal = 16.dp, vertical = 10.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = "RECENT TRANSACTIONS",
+                color = textSecondary,
+                fontSize = 11.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 1.2.sp,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(
+                        if (selectedAccount.kycCompliant) Color(0xFFE8F5E9) else Color(0xFFFFEBEE)
+                    )
+                    .padding(horizontal = 8.dp, vertical = 2.dp)
+            ) {
+                Text(
+                    text = if (selectedAccount.kycCompliant) "KYC COMPLIANT" else "KYC PENDING",
+                    color = if (selectedAccount.kycCompliant) greenCredit else redDebit,
+                    fontSize = 8.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun EmptyTransactionsCard() {
+    val cardSurface = Color(0xFFFDFBFF)
+    val cardBorder = Color(0xFFC4C6D0)
+    val textSecondary = Color(0xFF44474E)
+    val textMuted = Color(0xFF74777F)
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = cardSurface),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, cardBorder),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(24.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                Icon(
+                    Icons.Default.Info,
+                    contentDescription = null,
+                    tint = textMuted,
+                    modifier = Modifier.size(32.dp)
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    "No recent transaction postings found for this account.",
+                    color = textSecondary,
+                    fontSize = 12.sp
+                )
+            }
+        }
+    }
+}
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
 fun CredentialsSettingsForm(
@@ -516,7 +806,11 @@ fun CredentialsSettingsForm(
     clientSecret: String,
     apiKey: String,
     onSave: (useSandbox: Boolean, clientId: String, clientSecret: String, apiKey: String) -> Unit,
-    onCancel: () -> Unit
+    onCancel: () -> Unit,
+    isCompactScreen: Boolean = false,
+    modifier: Modifier = Modifier
+        .fillMaxWidth()
+        .padding(horizontal = 12.dp, vertical = 8.dp)
 ) {
     var sbState by remember(useSandbox) { mutableStateOf(useSandbox) }
     var cidState by remember(clientId) { mutableStateOf(clientId) }
@@ -525,7 +819,6 @@ fun CredentialsSettingsForm(
 
     val keyboardController = LocalSoftwareKeyboardController.current
 
-    // Aesthetic color variables
     val cardSurface = Color(0xFFFDFBFF)
     val cardBorder = Color(0xFFC4C6D0)
     val textPrimary = Color(0xFF1A1C1E)
@@ -533,19 +826,28 @@ fun CredentialsSettingsForm(
     val accentContainer = Color(0xFFD6E3FF)
     val accentOnContainer = Color(0xFF001B3E)
 
-    Card(
-        modifier = Modifier
+    val scrollModifier = if (isCompactScreen) {
+        Modifier
             .fillMaxWidth()
-            .padding(16.dp),
+            .heightIn(max = 420.dp)
+            .verticalScroll(rememberScrollState())
+            .imePadding()
+            .padding(16.dp)
+    } else {
+        Modifier
+            .fillMaxWidth()
+            .padding(20.dp)
+    }
+
+    Card(
+        modifier = modifier,
         colors = CardDefaults.cardColors(containerColor = cardSurface),
         shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.dp, cardBorder),
         elevation = CardDefaults.cardElevation(defaultElevation = 3.dp)
     ) {
         Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(20.dp),
+            modifier = scrollModifier,
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Text(
@@ -561,7 +863,6 @@ fun CredentialsSettingsForm(
                 lineHeight = 16.sp
             )
 
-            // Sandbox mode toggle
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -570,7 +871,7 @@ fun CredentialsSettingsForm(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
                         "Developer Sandbox Mode",
                         color = textPrimary,
@@ -592,7 +893,6 @@ fun CredentialsSettingsForm(
             }
 
             if (!sbState) {
-                // Client ID input
                 OutlinedTextField(
                     value = cidState,
                     onValueChange = { cidState = it },
@@ -611,7 +911,6 @@ fun CredentialsSettingsForm(
                     )
                 )
 
-                // Secret input
                 OutlinedTextField(
                     value = secretState,
                     onValueChange = { secretState = it },
@@ -631,7 +930,6 @@ fun CredentialsSettingsForm(
                     )
                 )
 
-                // API Key input
                 OutlinedTextField(
                     value = apiKeyState,
                     onValueChange = { apiKeyState = it },
@@ -670,26 +968,31 @@ fun CredentialsSettingsForm(
                             "Client ID: ${BankRepository.DEFAULT_SANDBOX_CLIENT_ID.take(12)}...",
                             color = textPrimary,
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             "Secret: **** (Active Personal sandbox)",
                             color = textPrimary,
                             fontSize = 12.sp,
-                            fontFamily = FontFamily.Monospace
+                            fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             "BaseUrl: https://openapisandbox.investec.com",
                             color = Color(0xFF116D34),
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
             }
 
-            // Buttons actions
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.End,
@@ -720,13 +1023,15 @@ fun CredentialsSettingsForm(
 fun BankAccountGlossyCard(
     account: BankAccountEntity,
     isSelected: Boolean,
-    onSelect: () -> Unit
+    onSelect: () -> Unit,
+    isFullWidth: Boolean = false,
+    cardWidth: Dp = 240.dp,
+    cardHeight: Dp = 155.dp
 ) {
-    val df = DecimalFormat("#,##0.00")
-    val displayBalance = df.format(account.availableBalance)
-    val symbol = getCurrencySymbol(account.currency)
+    val df = remember { DecimalFormat("#,##0.00") }
+    val displayBalance = remember(account.availableBalance) { df.format(account.availableBalance) }
+    val symbol = remember(account.currency) { getCurrencySymbol(account.currency) }
 
-    // Colors
     val isSelectedBg = Color(0xFFD6E3FF)
     val normBg = Color(0xFFFDFBFF)
     val isSelectedBorder = Color(0xFF001B3E)
@@ -736,9 +1041,16 @@ fun BankAccountGlossyCard(
     val labelColor = if (isSelected) Color(0xFF001B3E).copy(alpha = 0.8f) else Color(0xFF44474E)
     val secondaryColor = if (isSelected) Color(0xFF001B3E).copy(alpha = 0.7f) else Color(0xFF74777F)
 
+    val sizeModifier = if (isFullWidth) {
+        Modifier
+            .fillMaxWidth()
+            .height(cardHeight)
+    } else {
+        Modifier.size(width = cardWidth, height = cardHeight)
+    }
+
     Card(
-        modifier = Modifier
-            .size(width = 240.dp, height = 155.dp)
+        modifier = sizeModifier
             .clickable { onSelect() }
             .testTag("account_card_${account.accountId}"),
         colors = CardDefaults.cardColors(containerColor = if (isSelected) isSelectedBg else normBg),
@@ -754,7 +1066,6 @@ fun BankAccountGlossyCard(
                 .fillMaxSize()
                 .padding(16.dp)
         ) {
-            // Visual accent top corner mark
             if (isSelected) {
                 Box(
                     modifier = Modifier
@@ -775,7 +1086,9 @@ fun BankAccountGlossyCard(
                         color = labelColor,
                         fontSize = 10.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
+                        letterSpacing = 1.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = account.accountName,
@@ -806,7 +1119,9 @@ fun BankAccountGlossyCard(
                         color = contentColor,
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        fontFamily = FontFamily.SansSerif
+                        fontFamily = FontFamily.SansSerif,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -818,8 +1133,9 @@ fun BankAccountGlossyCard(
 fun BalanceDetailedMetricsCard(
     account: BankAccountEntity
 ) {
-    val df = DecimalFormat("#,##0.00")
-    val symbol = getCurrencySymbol(account.currency)
+    val foldableState = currentFoldableWindowState()
+    val df = remember { DecimalFormat("#,##0.00") }
+    val symbol = remember(account.currency) { getCurrencySymbol(account.currency) }
 
     Card(
         modifier = Modifier
@@ -831,15 +1147,17 @@ fun BalanceDetailedMetricsCard(
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
         Column(
-            modifier = Modifier.padding(20.dp)
+            modifier = Modifier.padding(if (foldableState.isCoverCompact) 16.dp else 20.dp)
         ) {
-            // Header with symbol or name
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Box(
                         modifier = Modifier
                             .size(36.dp)
@@ -860,7 +1178,9 @@ fun BalanceDetailedMetricsCard(
                             text = account.accountName,
                             color = Color(0xFF1A1C1E),
                             fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = "**** " + account.accountNumber.takeLast(4),
@@ -878,9 +1198,8 @@ fun BalanceDetailedMetricsCard(
                 )
             }
 
-            Spacer(modifier = Modifier.height(16.dp))
+            Spacer(modifier = Modifier.height(14.dp))
 
-            // Large Balance Display
             Column {
                 Text(
                     text = "AVAILABLE BALANCE",
@@ -892,9 +1211,11 @@ fun BalanceDetailedMetricsCard(
                 Text(
                     text = "$symbol ${df.format(account.availableBalance)}",
                     color = Color(0xFF1A1C1E),
-                    fontSize = 32.sp,
+                    fontSize = if (foldableState.isCoverCompact) 28.sp else 32.sp,
                     fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.SansSerif
+                    fontFamily = FontFamily.SansSerif,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -902,23 +1223,25 @@ fun BalanceDetailedMetricsCard(
             HorizontalDivider(color = Color(0xFFE1E2E9))
             Spacer(modifier = Modifier.height(14.dp))
 
-            // Sub details (Current/Ledger Balance)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Column {
+                Column(modifier = Modifier.weight(1f)) {
                     Text("Ledger Current Balance", color = Color(0xFF44474E), fontSize = 12.sp)
                     Text(
                         "$symbol ${df.format(account.currentBalance)}",
                         color = Color(0xFF1A1C1E),
                         fontSize = 16.sp,
-                        fontWeight = FontWeight.SemiBold
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
                 Box(
                     modifier = Modifier
+                        .padding(horizontal = 8.dp)
                         .size(width = 1.dp, height = 36.dp)
                         .background(Color(0xFFE1E2E9))
                 )
@@ -937,27 +1260,36 @@ fun BalanceDetailedMetricsCard(
             HorizontalDivider(color = Color(0xFFE1E2E9))
             Spacer(modifier = Modifier.height(12.dp))
 
-            val locale = androidx.compose.ui.platform.LocalConfiguration.current.locales[0]
-            val timeStr = if (account.lastUpdated > 0L) {
-                SimpleDateFormat("HH:mm:ss, dd MMM yyyy", locale)
-                    .format(Date(account.lastUpdated))
-            } else {
-                "Just now"
+            val timeFormatter = remember {
+                SimpleDateFormat("HH:mm:ss, dd MMM yyyy", Locale.getDefault())
+            }
+            val timeStr = remember(account.lastUpdated) {
+                if (account.lastUpdated > 0L) {
+                    timeFormatter.format(Date(account.lastUpdated))
+                } else {
+                    "Just now"
+                }
             }
 
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Ref: ${account.referenceName.ifEmpty { "Investec Personal" }}",
                     color = Color(0xFF74777F),
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f)
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = "Synced: $timeStr",
                     color = Color(0xFF74777F),
-                    fontSize = 11.sp
+                    fontSize = 11.sp,
+                    maxLines = 1
                 )
             }
         }
@@ -969,13 +1301,19 @@ fun TransactionRow(
     transaction: TransactionEntity,
     currencySymbol: String
 ) {
-    val df = DecimalFormat("#,##0.00")
+    val df = remember { DecimalFormat("#,##0.00") }
     val isCredit = transaction.type.equals("CREDIT", ignoreCase = true)
 
     val textPrimary = Color(0xFF1A1C1E)
     val textMuted = Color(0xFF74777F)
     val amountColor = if (isCredit) Color(0xFF116D34) else Color(0xFFBA1A1A)
     val amountPrefix = if (isCredit) "+" else "-"
+    val formattedAmount = remember(transaction.amount, isCredit, currencySymbol) {
+        "$amountPrefix$currencySymbol${df.format(transaction.amount)}"
+    }
+    val formattedDate = remember(transaction.postingDate, transaction.transactionDate) {
+        formatDate(transaction.postingDate ?: transaction.transactionDate ?: "")
+    }
 
     Column(
         modifier = Modifier
@@ -999,7 +1337,6 @@ fun TransactionRow(
                     modifier = Modifier.weight(1f),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    // White circular container with crisp thin border
                     Box(
                         modifier = Modifier
                             .size(38.dp)
@@ -1011,56 +1348,29 @@ fun TransactionRow(
                             ),
                         contentAlignment = Alignment.Center
                     ) {
-                        // Dynamically assign stylish vector graphics
                         val iconVector = when {
-                            transaction.description.contains(
-                                "APPLE",
-                                ignoreCase = true
-                            ) || transaction.description.contains(
-                                "STORE",
-                                ignoreCase = true
-                            ) -> Icons.Default.ShoppingCart
+                            transaction.description.contains("APPLE", ignoreCase = true) ||
+                                transaction.description.contains("STORE", ignoreCase = true) ->
+                                Icons.Default.ShoppingCart
 
-                            transaction.description.contains(
-                                "COFFEE",
-                                ignoreCase = true
-                            ) || transaction.description.contains(
-                                "CAFE",
-                                ignoreCase = true
-                            ) -> Icons.Default.Favorite
+                            transaction.description.contains("COFFEE", ignoreCase = true) ||
+                                transaction.description.contains("CAFE", ignoreCase = true) ->
+                                Icons.Default.Favorite
 
-                            transaction.description.contains(
-                                "SALARY",
-                                ignoreCase = true
-                            ) || transaction.description.contains(
-                                "DEPOSIT",
-                                ignoreCase = true
-                            ) || transaction.description.contains(
-                                "PAYMENT",
-                                ignoreCase = true
-                            ) -> Icons.Default.Check
+                            transaction.description.contains("SALARY", ignoreCase = true) ||
+                                transaction.description.contains("DEPOSIT", ignoreCase = true) ||
+                                transaction.description.contains("PAYMENT", ignoreCase = true) ->
+                                Icons.Default.Check
 
-                            transaction.description.contains(
-                                "UTILITY",
-                                ignoreCase = true
-                            ) || transaction.description.contains(
-                                "ELEC",
-                                ignoreCase = true
-                            ) || transaction.description.contains(
-                                "POWER",
-                                ignoreCase = true
-                            ) -> Icons.Default.Star
+                            transaction.description.contains("UTILITY", ignoreCase = true) ||
+                                transaction.description.contains("ELEC", ignoreCase = true) ||
+                                transaction.description.contains("POWER", ignoreCase = true) ->
+                                Icons.Default.Star
 
-                            transaction.description.contains(
-                                "RESTAURANT",
-                                ignoreCase = true
-                            ) || transaction.description.contains(
-                                "GRILL",
-                                ignoreCase = true
-                            ) || transaction.description.contains(
-                                "FOOD",
-                                ignoreCase = true
-                            ) -> Icons.Default.Person
+                            transaction.description.contains("RESTAURANT", ignoreCase = true) ||
+                                transaction.description.contains("GRILL", ignoreCase = true) ||
+                                transaction.description.contains("FOOD", ignoreCase = true) ->
+                                Icons.Default.Person
 
                             isCredit -> Icons.Default.Add
                             else -> Icons.Default.KeyboardArrowDown
@@ -1076,7 +1386,7 @@ fun TransactionRow(
 
                     Spacer(modifier = Modifier.width(12.dp))
 
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = transaction.description.trim().uppercase(),
                             color = textPrimary,
@@ -1089,24 +1399,22 @@ fun TransactionRow(
                             Text(
                                 text = transaction.transactionType,
                                 color = textMuted,
-                                fontSize = 11.sp
+                                fontSize = 11.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Spacer(modifier = Modifier.width(6.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(4.dp))
                                     .background(
-                                        if (transaction.status == "POSTED") Color(0xFFF1F3F9) else Color(
-                                            0xFFD6E3FF
-                                        )
+                                        if (transaction.status == "POSTED") Color(0xFFF1F3F9) else Color(0xFFD6E3FF)
                                     )
                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                             ) {
                                 Text(
                                     text = transaction.status,
-                                    color = if (transaction.status == "POSTED") Color(0xFF44474E) else Color(
-                                        0xFF001B3E
-                                    ),
+                                    color = if (transaction.status == "POSTED") Color(0xFF44474E) else Color(0xFF001B3E),
                                     fontSize = 8.sp,
                                     fontWeight = FontWeight.Bold
                                 )
@@ -1115,19 +1423,21 @@ fun TransactionRow(
                     }
                 }
 
+                Spacer(modifier = Modifier.width(8.dp))
+
                 Column(horizontalAlignment = Alignment.End) {
                     Text(
-                        text = "$amountPrefix$currencySymbol${df.format(transaction.amount)}",
+                        text = formattedAmount,
                         color = amountColor,
                         fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1
                     )
                     Text(
-                        text = formatDate(
-                            transaction.postingDate ?: transaction.transactionDate ?: ""
-                        ),
+                        text = formattedDate,
                         color = textMuted,
-                        fontSize = 10.sp
+                        fontSize = 10.sp,
+                        maxLines = 1
                     )
                 }
             }
@@ -1154,6 +1464,7 @@ fun EmptyStateView(
         contentAlignment = Alignment.Center
     ) {
         Column(
+            modifier = Modifier.widthIn(max = 460.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
@@ -1246,19 +1557,17 @@ fun maskAccountNumber(accNum: String): String {
 fun formatDate(rawDate: String): String {
     if (rawDate.isEmpty()) return ""
     return try {
-        // Handle standard simple format e.g., "2020-06-11"
         val inputFormat = SimpleDateFormat("yyyy-MM-dd", Locale.US)
         val date = inputFormat.parse(rawDate) ?: return rawDate
         val outputFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
         outputFormat.format(date)
-    } catch (e: Exception) {
-        // Fallback for full DateTime strings
+    } catch (_: Exception) {
         try {
             val inputFormat = SimpleDateFormat("yyyy-MM-dd'T'HH:mm:ss", Locale.US)
             val date = inputFormat.parse(rawDate) ?: return rawDate
             val outputFormat = SimpleDateFormat("dd MMM yyyy", Locale.US)
             outputFormat.format(date)
-        } catch (e2: Exception) {
+        } catch (_: Exception) {
             rawDate
         }
     }
