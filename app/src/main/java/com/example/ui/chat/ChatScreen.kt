@@ -81,6 +81,13 @@ import com.example.ui.adaptive.currentFoldableWindowState
 import com.example.ui.dashboard.getCurrencySymbol
 import java.text.DecimalFormat
 
+/**
+ * Single chat transcript entry displayed in [ChatScreen].
+ *
+ * @property text Markdown-formatted message body.
+ * @property isUser `true` for user prompts, `false` for assistant/system replies.
+ * @property isSystem `true` for centered system status banners (e.g., model switched).
+ */
 data class Message(val text: String, val isUser: Boolean, val isSystem: Boolean = false)
 
 private val QUICK_FINANCIAL_PROMPTS = listOf(
@@ -90,6 +97,10 @@ private val QUICK_FINANCIAL_PROMPTS = listOf(
     "Check my overall savings health"
 )
 
+/**
+ * Stateful AI Financial Assistant ("Alex") chat screen wired to [ChatViewModel], hosting
+ * [ModelManagerDialog] and [ChatWorkspaceContent].
+ */
 @Composable
 fun ChatScreen(
     modifier: Modifier = Modifier,
@@ -116,6 +127,7 @@ fun ChatScreen(
         messages = viewModel.messages,
         inputText = viewModel.inputText,
         isInitializing = viewModel.isInitializing,
+        isGenerating = viewModel.isGenerating,
         activeModel = activeModel,
         accounts = accounts,
         onInputTextChanged = { viewModel.onInputTextChanged(it) },
@@ -126,6 +138,10 @@ fun ChatScreen(
     )
 }
 
+/**
+ * Stateless adaptive chat workspace rendering message stream, composer bar, and supporting
+ * financial context / quick prompts across Cover, Main Unfolded dual-pane, and Tabletop postures.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ChatWorkspaceContent(
@@ -138,8 +154,10 @@ fun ChatWorkspaceContent(
     onSendMessage: () -> Unit,
     onSendQuickPrompt: (String) -> Unit,
     onOpenModelManager: () -> Unit,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    isGenerating: Boolean = false
 ) {
+    val isBusy = isInitializing || isGenerating
     val foldableState = currentFoldableWindowState()
     val listState = rememberLazyListState()
     val keyboardController = LocalSoftwareKeyboardController.current
@@ -274,14 +292,14 @@ fun ChatWorkspaceContent(
                                     items(QUICK_FINANCIAL_PROMPTS) { prompt ->
                                         QuickPromptChip(
                                             prompt = prompt,
-                                            enabled = !isInitializing,
+                                            enabled = !isBusy,
                                             onClick = { onSendQuickPrompt(prompt) }
                                         )
                                     }
                                 }
                                 ChatComposerBar(
                                     inputText = inputText,
-                                    isInitializing = isInitializing,
+                                    isInitializing = isBusy,
                                     onInputTextChanged = onInputTextChanged,
                                     onSend = {
                                         onSendMessage()
@@ -317,7 +335,7 @@ fun ChatWorkspaceContent(
                                 )
                                 ChatComposerBar(
                                     inputText = inputText,
-                                    isInitializing = isInitializing,
+                                    isInitializing = isBusy,
                                     onInputTextChanged = onInputTextChanged,
                                     onSend = {
                                         onSendMessage()
@@ -331,7 +349,7 @@ fun ChatWorkspaceContent(
                             ChatContextSupportingPane(
                                 accounts = accounts,
                                 activeModel = activeModel,
-                                isInitializing = isInitializing,
+                                isInitializing = isBusy,
                                 onSelectPrompt = onSendQuickPrompt,
                                 onOpenModelManager = onOpenModelManager,
                                 modifier = Modifier
@@ -359,7 +377,7 @@ fun ChatWorkspaceContent(
                         )
                         ChatComposerBar(
                             inputText = inputText,
-                            isInitializing = isInitializing,
+                            isInitializing = isBusy,
                             onInputTextChanged = onInputTextChanged,
                             onSend = {
                                 onSendMessage()
@@ -695,6 +713,10 @@ private fun QuickPromptChip(
     }
 }
 
+/**
+ * Lightweight inline Markdown parser converting `**bold**`, `*italic*`, `_italic_`, and leading
+ * `* ` bullets into a styled [AnnotatedString] for chat bubbles.
+ */
 fun parseMarkdown(text: String): AnnotatedString {
     return buildAnnotatedString {
         var i = 0
@@ -752,6 +774,7 @@ fun parseMarkdown(text: String): AnnotatedString {
     }
 }
 
+/** Renders a single user, assistant, or system [Message] bubble with parsed Markdown styling. */
 @Composable
 fun ChatBubble(
     message: Message,
@@ -796,6 +819,7 @@ fun ChatBubble(
     }
 }
 
+/** Draws a lightweight overlay vertical scrollbar indicator proportional to [LazyListState]. */
 fun Modifier.verticalScrollbar(
     state: LazyListState,
     width: Dp = 5.dp

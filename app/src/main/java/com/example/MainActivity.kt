@@ -3,16 +3,9 @@ package com.example
 import android.os.Bundle
 import android.content.Intent
 import android.util.Log
-import android.app.AlarmManager
-import android.app.PendingIntent
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.fragment.app.FragmentActivity
-import androidx.glance.appwidget.updateAll
-import kotlinx.coroutines.launch
-import kotlinx.coroutines.CoroutineScope
-import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import androidx.biometric.BiometricPrompt
 import androidx.biometric.BiometricManager
 import androidx.core.content.ContextCompat
@@ -71,14 +64,19 @@ import com.example.ui.dashboard.DashboardScreen
 import com.example.ui.dashboard.DashboardViewModel
 import com.example.ui.theme.MyApplicationTheme
 import com.example.data.ai.LiteRtEngineManager
+import com.example.security.WidgetLockManager
 import javax.inject.Inject
 import dagger.hilt.android.AndroidEntryPoint
-import androidx.core.content.edit
 
+/**
+ * Primary handheld Activity hosting the biometric authentication gate, adaptive foldable
+ * [NavigationSuiteScaffold], and Home / Analytics / AI Chat destinations.
+ */
 @AndroidEntryPoint
 class MainActivity : FragmentActivity() {
 
     companion object {
+        /** Tracks whether [MainActivity] is currently started and visible in the foreground. */
         var isAppInForeground = false
     }
 
@@ -91,8 +89,12 @@ class MainActivity : FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        // Start the background security service to monitor task removal and screen off
-        startService(Intent(this, com.example.service.WidgetSecurityService::class.java))
+        // Start lightweight task-removal monitor safely while foregrounded
+        try {
+            startService(Intent(this, com.example.service.WidgetSecurityService::class.java))
+        } catch (e: IllegalStateException) {
+            Log.w("MainActivity", "Unable to start WidgetSecurityService: ${e.message}")
+        }
         if (intent.getBooleanExtra("JUST_AUTHENTICATE", false)) {
             authTrigger.value += 1
         }
@@ -104,13 +106,10 @@ class MainActivity : FragmentActivity() {
 
                     LaunchedEffect(authenticated, authTrigger.value) {
                         if (!authenticated) {
-                            val prefs = getSharedPreferences("widget_security_prefs", MODE_PRIVATE)
-                            val widgetUnlocked = prefs.getBoolean("widget_unlocked", false)
-                            val lastAuthTime = prefs.getLong("last_authenticated_time", 0)
-                            val isRecent = (System.currentTimeMillis() - lastAuthTime) < 300_000L
+                            val isSessionValid = WidgetLockManager.isSessionValid(this@MainActivity)
                             val forceAuth = intent.getBooleanExtra("JUST_AUTHENTICATE", false)
 
-                            if (widgetUnlocked && isRecent && !forceAuth) {
+                            if (isSessionValid && !forceAuth) {
                                 isAppAuthenticated.value = true
                             } else {
                                 showBiometricPrompt {
@@ -230,40 +229,20 @@ class MainActivity : FragmentActivity() {
     override fun onStart() {
         super.onStart()
         isAppInForeground = true
-        cancelWidgetLockAlarm()
+        WidgetLockManager.cancelScheduledLock(this)
     }
 
     override fun onStop() {
         super.onStop()
         isAppInForeground = false
         isAppAuthenticated.value = false
-        
-        // Refresh the authentication timestamp upon leaving the app to give a full 5 seconds of visibility
-        val prefs = getSharedPreferences("widget_security_prefs", MODE_PRIVATE)
-        if (prefs.getBoolean("widget_unlocked", false)) {
-            prefs.edit(commit = true) {putLong("last_authenticated_time", System.currentTimeMillis())}
-            scheduleWidgetLockAlarm()
-            
-            // Background Coroutine timer as a robust fallback for lock enforcement after 5 minutes
-            CoroutineScope(Dispatchers.Default).launch {
-                delay(300_000L)
-                if (!isAppInForeground) {
-                    val currentPrefs = getSharedPreferences("widget_security_prefs", MODE_PRIVATE)
-                    currentPrefs.edit(commit = true) {
-                        putBoolean("widget_unlocked", false)
-                        putLong("last_authenticated_time", 0L)
-                    }
-                    try {
-                        com.example.receiver.BankGlanceWidget().updateAll(applicationContext)
-                        Log.d("MainActivity", "Coroutine locked widget successfully after 5 minutes background delay")
-                    } catch (e: Exception) {
-                        Log.e("MainActivity", "Error updating Glance widget in background coroutine: ${e.message}", e)
-                    }
-                }
-            }
+
+        // Refresh the authentication timestamp upon leaving the app to give a full 5 minutes of widget visibility
+        if (WidgetLockManager.isUnlocked(this)) {
+            WidgetLockManager.markUnlocked(this)
+            WidgetLockManager.scheduleLock(this)
         }
     }
-
 
     private fun showBiometricPrompt(onSuccess: () -> Unit) {
         val executor = ContextCompat.getMainExecutor(this)
@@ -286,10 +265,8 @@ class MainActivity : FragmentActivity() {
 
                 override fun onAuthenticationFailed() {
                     super.onAuthenticationFailed()
-                    Log.d("MainActivity", "Authentication failed")
-                    if (!authSucceeded) {
-                        lockApplicationAndWidget()
-                    }
+                    // Soft failure (e.g., unrecognized fingerprint) - allow user to retry
+                    Log.d("MainActivity", "Authentication failed (soft failure; awaiting retry)")
                 }
             })
 
@@ -304,82 +281,23 @@ class MainActivity : FragmentActivity() {
     }
 
     private fun unlockApplicationAndWidget() {
-        val prefs = getSharedPreferences("widget_security_prefs", MODE_PRIVATE)
-        prefs.edit(commit = true) {
-            putBoolean("widget_unlocked", true)
-            .putLong("last_authenticated_time", System.currentTimeMillis())
-        }
-        triggerWidgetUpdate()
+        WidgetLockManager.markUnlocked(this)
+        WidgetLockManager.refreshWidget(this)
     }
 
     private fun lockApplicationAndWidget() {
-        val prefs = getSharedPreferences("widget_security_prefs", MODE_PRIVATE)
-        prefs.edit(commit = true) {
-            putBoolean("widget_unlocked", false)
-            .putLong("last_authenticated_time", 0L)
-        }
-        cancelWidgetLockAlarm()
-        triggerWidgetUpdate()
-    }
-
-    private fun scheduleWidgetLockAlarm() {
-        val prefs = getSharedPreferences("widget_security_prefs", MODE_PRIVATE)
-        val isUnlocked = prefs.getBoolean("widget_unlocked", false)
-        if (isUnlocked) {
-            val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
-            val intent = Intent(this, com.example.receiver.BankWidgetProvider::class.java).apply {
-                action = "com.example.receiver.ACTION_LOCK_WIDGET"
-            }
-            val pendingIntent = PendingIntent.getBroadcast(
-                this,
-                0,
-                intent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-            )
-            val triggerTime = android.os.SystemClock.elapsedRealtime() + 300_000L // 5 minutes
-
-            try {
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                    alarmManager.setExactAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerTime, pendingIntent)
-                    Log.d("MainActivity", "Scheduled exact widget lock alarm for 5 minutes from now")
-                } else {
-                    alarmManager.setExact(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerTime, pendingIntent)
-                    Log.d("MainActivity", "Scheduled exact widget lock alarm for 5 minutes from now")
-                }
-            } catch (e: SecurityException) {
-                Log.w("MainActivity", "SecurityException scheduling exact alarm, falling back", e)
-                if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.M) {
-                    alarmManager.setAndAllowWhileIdle(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerTime, pendingIntent)
-                } else {
-                    alarmManager.set(AlarmManager.ELAPSED_REALTIME_WAKEUP, triggerTime, pendingIntent)
-                }
-            }
-        }
-    }
-
-    private fun cancelWidgetLockAlarm() {
-        val alarmManager = getSystemService(ALARM_SERVICE) as AlarmManager
-        val intent = Intent(this, com.example.receiver.BankWidgetProvider::class.java).apply {
-            action = "com.example.receiver.ACTION_LOCK_WIDGET"
-        }
-        val pendingIntent = PendingIntent.getBroadcast(
-            this,
-            0,
-            intent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-        )
-        alarmManager.cancel(pendingIntent)
-        Log.d("MainActivity", "Cancelled widget lock alarm")
-    }
-
-    private fun triggerWidgetUpdate() {
-        val intent = Intent(this, com.example.receiver.BankWidgetProvider::class.java).apply {
-            action = com.example.receiver.BankWidgetProvider.ACTION_UNLOCK_WIDGET
-        }
-        sendBroadcast(intent)
+        WidgetLockManager.lockAndRefreshWidget(this)
     }
 }
 
+/**
+ * Full-screen biometric lock gate rendered while [MainActivity] awaits strong biometric verification.
+ *
+ * Adapts layout presentation across Cover Screen, Main Unfolded Screen, and Tabletop/Flex postures.
+ *
+ * @param foldableState Active foldable layout and hinge posture state.
+ * @param onUnlockClick Invoked when the user taps the biometric unlock action.
+ */
 @Composable
 fun LockedSplashScreen(
     foldableState: FoldableWindowState = currentFoldableWindowState(),
@@ -518,6 +436,13 @@ fun LockedSplashScreen(
     }
 }
 
+/**
+ * Top-level navigation destinations displayed in the adaptive navigation bar or rail.
+ *
+ * @property label User-visible destination title.
+ * @property iconRes Optional drawable resource icon override.
+ * @property iconVector Optional Compose vector icon.
+ */
 enum class ChatNavDestination(
     val label: String,
     val iconRes: Int? = null,

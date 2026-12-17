@@ -1,215 +1,273 @@
 package com.example.wear.presentation.transactions
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.*
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.AppScaffold
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.CardDefaults
+import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TitleCard
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
 import com.example.data.model.TransactionEntity
-import com.example.wear.presentation.theme.CreditGreen
-import com.example.wear.presentation.theme.DebitRed
-import com.example.wear.presentation.theme.InvestecBlueAccent
-import com.example.wear.presentation.theme.TextSecondary
+import com.example.wear.presentation.theme.WearBankingTheme
 import java.text.DecimalFormat
 
+/**
+ * Wear OS Material 3 Expressive detail screen presenting full metadata (amount, type, status,
+ * merchant description, posting date, running balance, and reference ID) for a single transaction.
+ */
 @Composable
 fun TransactionDetailScreen(
     transaction: TransactionEntity,
     currencySymbol: String = "R ",
     onBackClicked: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState()
+    val columnState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
     val isCredit = transaction.type.equals("CREDIT", ignoreCase = true)
-    val amountColor = if (isCredit) CreditGreen else DebitRed
+    val amountColor = if (isCredit) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.error
+    }
     val signSymbol = if (isCredit) "+" else "-"
-    val df = DecimalFormat("#,##0.00")
+    val df = remember { DecimalFormat("#,##0.00") }
     val formattedAmount = "$signSymbol$currencySymbol${df.format(transaction.amount)}"
+    val isPosted = transaction.status.equals("POSTED", ignoreCase = true)
 
-    Scaffold(
-        positionIndicator = { PositionIndicator(scalingLazyListState = listState) },
-        vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) }
-    ) {
-        ScalingLazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            state = listState,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 24.dp)
-        ) {
-            // Screen Header Title
-            item {
-                Text(
-                    text = "TRANSACTION DETAILS",
-                    style = MaterialTheme.typography.caption2,
-                    color = InvestecBlueAccent,
-                    fontWeight = FontWeight.Bold
+    ScreenScaffold(
+        scrollState = columnState,
+        scrollIndicator = {
+            if (!LocalScrollCaptureInProgress.current) {
+                ScrollIndicator(state = columnState)
+            }
+        },
+        edgeButton = {
+            EdgeButton(
+                onClick = onBackClicked,
+                modifier = Modifier.scrollable(
+                    columnState,
+                    orientation = Orientation.Vertical,
+                    reverseDirection = true,
+                    overscrollEffect = rememberOverscrollEffect()
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                    contentDescription = "Back",
+                    modifier = Modifier.size(ButtonDefaults.IconSize)
                 )
             }
-
-            // Big Amount Display
+        }
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = columnState,
+            contentPadding = contentPadding
+        ) {
             item {
-                Spacer(modifier = Modifier.height(4.dp))
+                ListHeader(
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding)
+                ) {
+                    Text(
+                        text = "Transaction",
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
+            }
+
+            // Hero Amount & Status
+            item {
                 Text(
                     text = formattedAmount,
-                    fontSize = 20.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.numeralMedium,
                     color = amountColor,
-                    textAlign = TextAlign.Center
+                    textAlign = TextAlign.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
                 )
             }
 
-            // Type & Status Badges
             item {
-                Spacer(modifier = Modifier.height(4.dp))
                 Row(
-                    horizontalArrangement = Arrangement.Center,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp, Alignment.CenterHorizontally),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    CompactChip(
-                        onClick = {},
-                        label = {
-                            Text(
-                                text = transaction.transactionType.uppercase(),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        },
-                        colors = ChipDefaults.secondaryChipColors()
+                    Text(
+                        text = transaction.transactionType.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    CompactChip(
-                        onClick = {},
-                        label = {
-                            Text(
-                                text = transaction.status.uppercase(),
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        },
-                        colors = if (transaction.status.equals("POSTED", ignoreCase = true)) {
-                            ChipDefaults.chipColors(backgroundColor = Color(0xFF1E3A2B), contentColor = CreditGreen)
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.outline
+                    )
+                    Text(
+                        text = transaction.status.uppercase(),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (isPosted) {
+                            MaterialTheme.colorScheme.tertiary
                         } else {
-                            ChipDefaults.chipColors(backgroundColor = Color(0xFF3A2B1E), contentColor = Color(0xFFFFB74D))
-                        }
+                            MaterialTheme.colorScheme.secondary
+                        },
+                        maxLines = 1
                     )
                 }
             }
 
-            // Description Card
+            // Merchant / Description Card
             item {
-                Spacer(modifier = Modifier.height(8.dp))
-                Card(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth()
+                TitleCard(
+                    title = {
+                        Text(
+                            text = "Merchant",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
                 ) {
-                    Column(modifier = Modifier.padding(4.dp)) {
-                        Text(
-                            text = "Merchant / Description",
-                            style = MaterialTheme.typography.caption2,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = transaction.description,
-                            style = MaterialTheme.typography.body2,
-                            color = Color.White,
-                            fontWeight = FontWeight.Medium
-                        )
-                    }
+                    Text(
+                        text = transaction.description,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
 
-            // Date & Time Info
+            // Transaction Date Card
             item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Card(
-                    onClick = {},
-                    enabled = false,
-                    modifier = Modifier.fillMaxWidth()
+                TitleCard(
+                    title = {
+                        Text(
+                            text = "Date",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
                 ) {
-                    Column(modifier = Modifier.padding(4.dp)) {
-                        Text(
-                            text = "Transaction Date",
-                            style = MaterialTheme.typography.caption2,
-                            color = TextSecondary
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = transaction.postingDate ?: transaction.transactionDate ?: "N/A",
-                            style = MaterialTheme.typography.body2,
-                            color = Color.White
-                        )
-                    }
+                    Text(
+                        text = transaction.postingDate ?: transaction.transactionDate ?: "N/A",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
                 }
             }
 
-            // Running Balance Info
+            // Running Balance Card
             if (transaction.runningBalance > 0.0) {
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Card(
-                        onClick = {},
-                        enabled = false,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.padding(4.dp)) {
+                    TitleCard(
+                        title = {
                             Text(
                                 text = "Running Balance",
-                                style = MaterialTheme.typography.caption2,
-                                color = TextSecondary
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "$currencySymbol${df.format(transaction.runningBalance)}",
-                                style = MaterialTheme.typography.body2,
-                                color = Color.White,
-                                fontWeight = FontWeight.SemiBold
-                            )
-                        }
+                        },
+                        transformation = SurfaceTransformation(transformationSpec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
+                    ) {
+                        Text(
+                            text = "$currencySymbol${df.format(transaction.runningBalance)}",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
                     }
                 }
             }
 
-            // UUID / Ref
+            // Reference UUID
             val uuidStr = transaction.uuid
             if (!uuidStr.isNullOrBlank()) {
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = "Ref: ${uuidStr.take(12)}...",
-                        style = MaterialTheme.typography.caption3,
-                        color = TextSecondary,
-                        textAlign = TextAlign.Center
+                        style = MaterialTheme.typography.bodyExtraSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
                     )
                 }
             }
+        }
+    }
+}
 
-            // Back Button
-            item {
-                Spacer(modifier = Modifier.height(12.dp))
-                Chip(
-                    onClick = onBackClicked,
-                    label = {
-                        Text(
-                            text = "Back to List",
-                            fontWeight = FontWeight.Bold,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center
-                        )
-                    },
-                    colors = ChipDefaults.primaryChipColors()
-                )
-            }
+@WearPreviewDevices
+@Composable
+private fun TransactionDetailScreenPreview() {
+    WearBankingTheme(useDynamicColor = false) {
+        AppScaffold {
+            TransactionDetailScreen(
+                transaction = TransactionEntity(
+                    id = 1L,
+                    accountId = "acc-1",
+                    type = "DEBIT",
+                    transactionType = "Card Purchase",
+                    status = "POSTED",
+                    description = "Woolworths Food Sandton",
+                    amount = 450.50,
+                    runningBalance = 48500.0,
+                    postingDate = "2026-08-01",
+                    transactionDate = "2026-08-01",
+                    uuid = "tx-uuid-1234567890"
+                ),
+                onBackClicked = {}
+            )
         }
     }
 }

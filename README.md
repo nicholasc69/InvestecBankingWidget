@@ -16,7 +16,7 @@ An offline-first Kotlin Multiplatform (KMP) application suite for Investec Priva
 ## 🚀 Key Features
 
 - **📊 Financial Insights & Analytics Visualizations**:
-  - Interactive financial analytics dashboard ([AnalyticsScreen.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/analytics/AnalyticsScreen.kt)) featuring custom Jetpack Compose Canvas charts:
+  - Interactive financial analytics dashboard ([AnalyticsScreen.kt](app/src/main/java/com/example/ui/analytics/AnalyticsScreen.kt)) featuring custom Jetpack Compose Canvas charts:
     - **Asset Allocation Donut Chart**: Account liquidity distribution with real-time percentages and legend breakdown.
     - **Income vs. Expense Cash Flow Bar Chart**: Grouped bar comparison of total inflows (Credits) vs. outflows (Debits) with savings rate metrics.
     - **Spending Category Breakdown**: Visual progress bars categorizing expenses into *Retail & Groceries*, *Food & Dining*, *Bills & Utilities*, *Transfers*, and *Income & Deposits*.
@@ -26,10 +26,10 @@ An offline-first Kotlin Multiplatform (KMP) application suite for Investec Priva
 - **🌐 Kotlin Multiplatform (KMP) Architecture**:
   - Centralized shared data layer (`shared/`) providing unified Room DB caching, API client, models, cross-platform timestamp resolution (`getCurrentTimeMillis()`), and repositories for Android and Wear OS targets.
   - Fully compatible with Android Gradle Plugin (AGP) 9.0+ built-in Kotlin compilation with strict zero-warning enforcement (`allWarningsAsErrors = true`).
-- **⌚ Wear OS Smartwatch App & Watch Tile**:
-  - Native Wear OS UI built with Wear Compose featuring account balance viewing, transaction history, and custom connection settings.
-  - Quick-glance Wear OS Watch Tile ([BankTileService.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/tile/BankTileService.kt)).
-  - Automated background credential sync from handheld Android app via Google Wearable DataLayer ([WearSettingsSyncHelper.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt)).
+- **⌚ Wear OS Smartwatch App & Glance Wear Widget**:
+  - Native Wear OS UI built with **Wear Compose Material 3 Expressive** (`AppScaffold`, `ScreenScaffold`, `TransformingLazyColumn`, `EdgeButton`, `SwitchButton`, `RadioButton`, dynamic color theming, and `LocalAmbientModeManager`) and **Navigation 3** (`NavDisplay` + `SwipeDismissableSceneStrategy`).
+  - Quick-glance Wear OS Widget built with **Glance Wear & Remote Compose** ([BankWearWidget.kt](wear/src/main/java/com/example/wear/widget/BankWearWidget.kt)) adapting across `SMALL` and `LARGE` containers.
+  - Automated background credential sync from handheld Android app via Google Wearable DataLayer ([WearSettingsSyncHelper.kt](shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt)).
 - **🏦 Investec OpenAPI Integration**: 
   - Retrieves accounts, real-time balances, transaction postings, and credit cards.
   - Supports transferring funds and paying configured beneficiaries.
@@ -39,7 +39,7 @@ An offline-first Kotlin Multiplatform (KMP) application suite for Investec Priva
   - Android home screen widget displaying primary account details, available balance, sync status, and color-coded transaction history.
 - **🔒 Biometric Security & Widget Auto-Locking**:
   - Access to sensitive financial info is protected using the Android Biometric prompt.
-  - Automatically locks the home screen widget 5 seconds after exiting the app or when the screen turns off (via Android `AlarmManager`) to prevent unauthorized viewing.
+  - Automatically locks the home screen widget 5 minutes after exiting the app or immediately when the screen turns off (via Android `AlarmManager` and screen-off monitoring) to prevent unauthorized viewing.
 - **🤖 On-Device AI Financial Assistant ("Alex")**:
   - Powered by **Google LiteRT-LM** running local model (`gemma-4-E2B-it.litertlm` on device CPU, optimized with 4 threads).
   - Equipped with a `BankingToolSet` allowing you to query accounts, transaction history, and check balances using natural language in a secure, privacy-preserving chat interface.
@@ -51,22 +51,22 @@ An offline-first Kotlin Multiplatform (KMP) application suite for Investec Priva
 The codebase is organized into key modules:
 
 - **`shared/`**: KMP Shared Core Module
-  - [InvestecApiClient.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/commonMain/kotlin/com/example/data/api/InvestecApiClient.kt) - Ktor/Retrofit API client configuration and service definitions for the Investec OpenAPI.
-  - [BankDatabase.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/commonMain/kotlin/com/example/data/local/BankDatabase.kt) - Multiplatform Room Database configuration & DAOs.
-  - [BankRepository.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/commonMain/kotlin/com/example/data/repository/BankRepository.kt) - Data synchronization, real-time timestamping, database updates, credential accessors, and payments.
-  - [PlatformUtils.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/commonMain/kotlin/com/example/data/repository/PlatformUtils.kt) - Cross-platform expectation declarations (sync date ranges, `getCurrentTimeMillis()`).
-  - [WearSettingsSyncHelper.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt) - Syncs settings & credentials with Wear OS devices.
+  - [InvestecApiService.kt](shared/src/commonMain/kotlin/com/example/data/api/InvestecApiService.kt) - Ktor API client configuration and service definitions for the Investec OpenAPI.
+  - [BankDatabase.kt](shared/src/commonMain/kotlin/com/example/data/local/BankDatabase.kt) - Multiplatform Room Database configuration & DAOs.
+  - [BankRepository.kt](shared/src/commonMain/kotlin/com/example/data/repository/BankRepository.kt) - Data synchronization, real-time timestamping, database updates, credential accessors, and payments.
+  - [PlatformUtils.kt](shared/src/commonMain/kotlin/com/example/data/repository/PlatformUtils.kt) - Cross-platform expectation declarations (sync date ranges, `getCurrentTimeMillis()`).
+  - [WearSettingsSyncHelper.kt](shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt) - Syncs settings & credentials with Wear OS devices.
 - **`app/`**: Handheld Android Application
-  - [MainActivity.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/MainActivity.kt) - Entry Activity handling biometric authentication, NavigationSuiteScaffold routing, widget alarm scheduling, and app navigation.
-  - [DashboardScreen.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/dashboard/DashboardScreen.kt) - Main dashboard UI including profiles, account cards, transaction history, and settings.
-  - [AnalyticsScreen.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/analytics/AnalyticsScreen.kt) & [AnalyticsViewModel.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/analytics/AnalyticsViewModel.kt) - Financial insights dashboard and interactive Compose Canvas charts.
-  - [ChatScreen.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/chat/ChatScreen.kt) & [ChatViewModel.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/chat/ChatViewModel.kt) - AI Assistant chat UI and LiteRT engine lifecycle management.
-  - [BankWidgetProvider.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/receiver/BankWidgetProvider.kt) - Jetpack Glance Widget provider, biometric lock evaluation, and session expiry checks.
+  - [MainActivity.kt](app/src/main/java/com/example/MainActivity.kt) - Entry Activity handling biometric authentication, NavigationSuiteScaffold routing, widget lock scheduling, and app navigation.
+  - [DashboardScreen.kt](app/src/main/java/com/example/ui/dashboard/DashboardScreen.kt) - Main dashboard UI including profiles, account cards, transaction history, and settings.
+  - [AnalyticsScreen.kt](app/src/main/java/com/example/ui/analytics/AnalyticsScreen.kt) & [AnalyticsViewModel.kt](app/src/main/java/com/example/ui/analytics/AnalyticsViewModel.kt) - Financial insights dashboard and interactive Compose Canvas charts.
+  - [ChatScreen.kt](app/src/main/java/com/example/ui/chat/ChatScreen.kt) & [ChatViewModel.kt](app/src/main/java/com/example/ui/chat/ChatViewModel.kt) - AI Assistant chat UI and LiteRT engine lifecycle management.
+  - [BankWidgetProvider.kt](app/src/main/java/com/example/receiver/BankWidgetProvider.kt) - Jetpack Glance Widget provider, biometric lock evaluation, and session expiry checks.
 - **`wear/`**: Wear OS Smartwatch Application
-  - [BankTileService.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/tile/BankTileService.kt) - Smartwatch tile provider for account overview and balances.
-  - [WearBankingAppUi.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/wear/presentation/WearBankingAppUi.kt) - Wear Compose UI entry point.
-  - `transactions/`: Screens for Account Picker, Transactions List, Details, and Connection Settings.
-  - [WearSettingsListenerService.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/wear/service/WearSettingsListenerService.kt) - Listens for incoming credential sync events from the Android handheld app.
+  - [BankWearWidget.kt](wear/src/main/java/com/example/wear/widget/BankWearWidget.kt) - Glance Wear & Remote Compose widget (`SMALL`/`LARGE`) for account overview, balances, and one-tap refresh.
+  - [WearBankingAppUi.kt](wear/src/main/java/com/example/wear/presentation/WearBankingAppUi.kt) - Wear Compose Material 3 + Navigation 3 UI entry point.
+  - `transactions/`: Material 3 Expressive screens for Account Picker, Transactions List, Details, and Connection Settings.
+  - [WearSettingsListenerService.kt](wear/src/main/java/com/example/wear/service/WearSettingsListenerService.kt) - Listens for incoming credential sync events from the Android handheld app.
 
 ---
 
@@ -88,7 +88,10 @@ The AI assistant runs on-device Google LiteRT models. You can select and downloa
    ```
 
 ### 3. Open API Credentials Setup
-The application comes preconfigured to run in **Sandbox Mode** using open-access sandboxed credentials.
+No API credentials are hardcoded in source code. To configure **Sandbox Mode** locally:
+1. Copy the variable names from `.env.example` (`INVESTEC_SANDBOX_CLIENT_ID`, `INVESTEC_SANDBOX_CLIENT_SECRET`, `INVESTEC_SANDBOX_API_KEY`) into your gitignored `local.properties` file or export them as environment variables before building.
+2. Alternatively, enter credentials directly in the app's **Settings** screen.
+
 To connect to your live Investec accounts:
 1. Open the app and tap the **Settings** (gear) icon in the top right.
 2. Disable **Developer Sandbox Mode**.

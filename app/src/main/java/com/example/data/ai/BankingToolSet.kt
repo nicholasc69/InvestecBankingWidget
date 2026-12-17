@@ -10,6 +10,15 @@ import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import kotlinx.coroutines.runBlocking
 
+/**
+ * LiteRT-LM [ToolSet] exposing profile-scoped Investec banking queries and sync actions to the
+ * on-device AI financial assistant ("Alex").
+ *
+ * All query tools automatically restrict results to the currently selected Investec profile.
+ *
+ * @property repository Offline-first [BankRepository] used to read cached accounts/transactions
+ *   and trigger Investec OpenAPI refreshes.
+ */
 class BankingToolSet(val repository: BankRepository) : ToolSet {
 
     private val json = Json {
@@ -17,6 +26,9 @@ class BankingToolSet(val repository: BankRepository) : ToolSet {
         prettyPrint = false
     }
 
+    /**
+     * Returns JSON-encoded [BankAccountEntity] records belonging to the active profile.
+     */
     @Tool(description = "Get a list of all bank accounts including their balances and available funds.")
     fun getAllAccounts(): String = runBlocking {
         val allAccounts = repository.getAccounts()
@@ -30,6 +42,10 @@ class BankingToolSet(val repository: BankRepository) : ToolSet {
         json.encodeToString(accounts)
     }
 
+    /**
+     * Returns JSON-encoded [TransactionEntity] records for the 5 most recent postings of [accountId]
+     * (or across all active-profile accounts when [accountId] is `"ALL"` or blank).
+     */
     @Tool(description = "Get the 5 most recent transactions for a specific account or ALL accounts.")
     fun getRecentTransactions(
         @ToolParam(description = "The unique ID of the account, or 'ALL' to retrieve recent transactions across all accounts.")
@@ -61,6 +77,10 @@ class BankingToolSet(val repository: BankRepository) : ToolSet {
         json.encodeToString(txs)
     }
 
+    /**
+     * Returns JSON-encoded [TransactionEntity] records for all cached postings of [accountId]
+     * (or across all active-profile accounts when [accountId] is `"ALL"` or blank).
+     */
     @Tool(description = "Get all transactions for a specific account or ALL accounts.")
     fun getAllTransactions(
         @ToolParam(description = "The unique ID of the account, or 'ALL' to retrieve transactions across all accounts.")
@@ -92,6 +112,9 @@ class BankingToolSet(val repository: BankRepository) : ToolSet {
         json.encodeToString(txs)
     }
 
+    /**
+     * Triggers an immediate synchronization of balances and transactions from the Investec OpenAPI.
+     */
     @Tool(description = "Synchronize recent account balances and transaction data from the bank API.")
     fun syncBankingData(): String = runBlocking {
         val result = repository.syncData()

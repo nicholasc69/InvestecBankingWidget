@@ -42,7 +42,13 @@ class BankingToolSetTest {
         }
         val encryptedPrefs = context.getSharedPreferences("test_encrypted_prefs", Context.MODE_PRIVATE)
 
-        val settings = com.example.di.AndroidKeyValueSettings(dataStore, encryptedPrefs)
+        val settings = com.example.di.AndroidKeyValueSettings(
+            dataStore = dataStore,
+            encryptedPrefs = encryptedPrefs,
+            defaultSandboxClientId = TEST_SANDBOX_CLIENT_ID,
+            defaultSandboxClientSecret = TEST_SANDBOX_CLIENT_SECRET,
+            defaultSandboxApiKey = TEST_SANDBOX_API_KEY
+        )
         repository = BankRepository(
             accountDao = db.bankAccountDao(),
             transactionDao = db.transactionDao(),
@@ -246,27 +252,33 @@ class BankingToolSetTest {
         assertTrue(repository.useSandbox())
 
         val (cid, sec, key) = repository.getActiveCredentials()
-        assertEquals(BankRepository.DEFAULT_SANDBOX_CLIENT_ID, cid)
-        assertEquals(BankRepository.DEFAULT_SANDBOX_CLIENT_SECRET, sec)
-        assertEquals(BankRepository.DEFAULT_SANDBOX_API_KEY, key)
+        assertEquals(TEST_SANDBOX_CLIENT_ID, cid)
+        assertEquals(TEST_SANDBOX_CLIENT_SECRET, sec)
+        assertEquals(TEST_SANDBOX_API_KEY, key)
 
         repository.setUseSandbox(false)
-        repository.setClientId("prod_cid")
-        repository.setClientSecret("prod_sec")
-        repository.setApiKey("prod_key")
+        repository.setClientId("dummy_prod_cid_not_a_secret")
+        repository.setClientSecret("dummy_prod_sec_not_a_secret")
+        repository.setApiKey("dummy_prod_key_not_a_secret")
 
         assertTrue(!repository.useSandbox())
         val (pCid, pSec, pKey) = repository.getActiveCredentials()
-        assertEquals("prod_cid", pCid)
-        assertEquals("prod_sec", pSec)
-        assertEquals("prod_key", pKey)
+        assertEquals("dummy_prod_cid_not_a_secret", pCid)
+        assertEquals("dummy_prod_sec_not_a_secret", pSec)
+        assertEquals("dummy_prod_key_not_a_secret", pKey)
 
         repository.setUseSandbox(true)
         assertTrue(repository.useSandbox())
 
         val (sCid, sSec, sKey) = repository.getActiveCredentials()
-        assertEquals(BankRepository.DEFAULT_SANDBOX_CLIENT_ID, sCid)
-        assertEquals(BankRepository.DEFAULT_SANDBOX_CLIENT_SECRET, sSec)
-        assertEquals(BankRepository.DEFAULT_SANDBOX_API_KEY, sKey)
+        assertEquals(TEST_SANDBOX_CLIENT_ID, sCid)
+        assertEquals(TEST_SANDBOX_CLIENT_SECRET, sSec)
+        assertEquals(TEST_SANDBOX_API_KEY, sKey)
+    }
+
+    companion object {
+        private const val TEST_SANDBOX_CLIENT_ID = "dummy_sandbox_cid_not_a_secret"
+        private const val TEST_SANDBOX_CLIENT_SECRET = "dummy_sandbox_sec_not_a_secret"
+        private const val TEST_SANDBOX_API_KEY = "dummy_sandbox_key_not_a_secret"
     }
 }

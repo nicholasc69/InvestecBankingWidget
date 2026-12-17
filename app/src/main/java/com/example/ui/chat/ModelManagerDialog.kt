@@ -65,6 +65,10 @@ import com.example.ui.adaptive.FoldableLayoutMode
 import com.example.ui.adaptive.currentFoldableWindowState
 import java.util.Locale
 
+/**
+ * Adaptive modal dialog for downloading, cancelling, deleting, and switching local Gemma LiteRT-LM
+ * models managed by [com.example.data.ai.ModelDownloadManager].
+ */
 @Composable
 fun ModelManagerDialog(
     downloadStates: Map<String, DownloadState>,

@@ -50,6 +50,14 @@ private val LightColorScheme =
         onSurfaceVariant = TextSecondary
     )
 
+/**
+ * Root Material 3 theme for the handheld Investec Private Banking app, supporting Android 12+
+ * dynamic wallpaper colors with custom Investec light/dark fallbacks.
+ *
+ * @param darkTheme Whether dark theme palette should be used.
+ * @param dynamicColor Whether system dynamic color schemes should be enabled when available.
+ * @param content Composable hierarchy rendered within the theme.
+ */
 @Composable
 fun MyApplicationTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),

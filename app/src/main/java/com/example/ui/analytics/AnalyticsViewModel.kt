@@ -20,6 +20,7 @@ import java.text.SimpleDateFormat
 import java.util.Locale
 import javax.inject.Inject
 
+/** Slice of the asset allocation donut chart representing one account's share of total liquidity. */
 data class AccountAllocation(
     val accountId: String,
     val name: String,
@@ -29,6 +30,7 @@ data class AccountAllocation(
     val color: Color
 )
 
+/** Aggregated transaction volume and count for a single derived spending/income category. */
 data class CategoryBreakdown(
     val categoryName: String,
     val totalAmount: Double,
@@ -37,19 +39,25 @@ data class CategoryBreakdown(
     val color: Color
 )
 
+/** Single chronological data point for the daily net cash stream trend chart. */
 data class DailyTrendPoint(
     val dateLabel: String,
     val amount: Double
 )
 
+/** Aggregated debit outflow ranking entry for a normalized merchant name. */
 data class MerchantOutflow(
     val merchantName: String,
     val totalSpent: Double,
     val count: Int
 )
 
+/** UI state contract for [AnalyticsScreen]. */
 sealed interface AnalyticsUiState {
+    /** Initial state while cached accounts and transactions are being aggregated. */
     data object Loading : AnalyticsUiState
+
+    /** Aggregated financial insight metrics and chart series for the active account filter. */
     data class Success(
         val accounts: List<BankAccountEntity>,
         val selectedAccountId: String,
@@ -64,6 +72,10 @@ sealed interface AnalyticsUiState {
     ) : AnalyticsUiState
 }
 
+/**
+ * ViewModel computing offline-first financial analytics (asset allocation, income vs. expenses,
+ * category breakdowns, 7-day chronological cash stream trends, and top merchants) from Room data.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class AnalyticsViewModel @Inject constructor(
@@ -139,6 +151,7 @@ class AnalyticsViewModel @Inject constructor(
         initialValue = AnalyticsUiState.Loading
     )
 
+    /** Filters analytics charts to [accountId] or `"ALL"` for all active-profile accounts. */
     fun selectAccount(accountId: String) {
         _selectedAccountId.value = accountId
     }
@@ -200,19 +213,8 @@ class AnalyticsViewModel @Inject constructor(
             )
         }.sortedByDescending { it.totalAmount }
 
-        // Compute Daily Trends (sorted chronologically)
-        val dailyMap = mutableMapOf<String, Double>()
-        transactions.forEach { tx ->
-            val dateKey = formatDateKey(tx.postingDate ?: tx.transactionDate ?: "")
-            if (dateKey.isNotBlank()) {
-                val current = dailyMap[dateKey] ?: 0.0
-                val delta = if (tx.type.equals("CREDIT", ignoreCase = true)) tx.amount else -tx.amount
-                dailyMap[dateKey] = current + delta
-            }
-        }
-        val dailyTrends = dailyMap.map { (date, amt) ->
-            DailyTrendPoint(dateLabel = date, amount = amt)
-        }.takeLast(7)
+        // Compute Daily Trends (most recent 7 days, sorted chronologically ascending)
+        val dailyTrends = computeDailyTrends(transactions)
 
         // Compute Top Merchants / Outflows
         val merchantMap = mutableMapOf<String, Pair<Double, Int>>()
@@ -265,6 +267,29 @@ class AnalyticsViewModel @Inject constructor(
             cleaned.contains("ELEC") || cleaned.contains("POWER") -> "Electricity / Utility"
             else -> cleaned.take(20)
         }
+    }
+
+    /**
+     * Aggregates net daily cash flow (credits minus debits) grouped by ISO-8601 date, returning
+     * the most recent 7 active days sorted chronologically ascending for chart display.
+     */
+    internal fun computeDailyTrends(transactions: List<TransactionEntity>): List<DailyTrendPoint> {
+        val dailyByIsoDate = sortedMapOf<String, Double>()
+        transactions.forEach { tx ->
+            val rawDate = (tx.postingDate ?: tx.transactionDate ?: "").trim()
+            if (rawDate.isNotBlank()) {
+                val isoKey = rawDate.take(10)
+                val current = dailyByIsoDate[isoKey] ?: 0.0
+                val delta = if (tx.type.equals("CREDIT", ignoreCase = true)) tx.amount else -tx.amount
+                dailyByIsoDate[isoKey] = current + delta
+            }
+        }
+        return dailyByIsoDate.entries
+            .toList()
+            .takeLast(7)
+            .map { (isoDate, amt) ->
+                DailyTrendPoint(dateLabel = formatDateKey(isoDate), amount = amt)
+            }
     }
 
     private fun formatDateKey(rawDate: String): String {

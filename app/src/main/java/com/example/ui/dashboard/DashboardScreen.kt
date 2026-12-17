@@ -93,7 +93,6 @@ import androidx.compose.ui.unit.sp
 import com.example.R
 import com.example.data.model.BankAccountEntity
 import com.example.data.model.TransactionEntity
-import com.example.data.repository.BankRepository
 import com.example.ui.adaptive.HingeAwareTwoPane
 import com.example.ui.adaptive.TabletopSplitLayout
 import com.example.ui.adaptive.currentFoldableWindowState
@@ -102,6 +101,12 @@ import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Main Investec Private Banking dashboard screen displaying profile filters, account cards,
+ * balance breakdowns, recent transactions, and OpenAPI credential settings.
+ *
+ * Adapts automatically across Cover Screen, Main Unfolded dual-pane, and Tabletop/Flex postures.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun DashboardScreen(
@@ -799,6 +804,10 @@ private fun EmptyTransactionsCard() {
 }
 
 @OptIn(ExperimentalLayoutApi::class)
+/**
+ * Form card allowing users to toggle between Developer Sandbox and live Investec OpenAPI modes
+ * and supply their Client ID, Client Secret, and `x-api-key`.
+ */
 @Composable
 fun CredentialsSettingsForm(
     useSandbox: Boolean,
@@ -964,8 +973,12 @@ fun CredentialsSettingsForm(
                             fontWeight = FontWeight.Bold
                         )
                         Spacer(modifier = Modifier.height(4.dp))
+                        val sandboxCidPreview = com.example.BuildConfig.SANDBOX_CLIENT_ID
+                            .takeIf { it.isNotBlank() }
+                            ?.let { "${it.take(8)}..." }
+                            ?: "Not configured (set in local.properties)"
                         Text(
-                            "Client ID: ${BankRepository.DEFAULT_SANDBOX_CLIENT_ID.take(12)}...",
+                            "Client ID: $sandboxCidPreview",
                             color = textPrimary,
                             fontSize = 12.sp,
                             fontFamily = FontFamily.Monospace,
@@ -1019,6 +1032,10 @@ fun CredentialsSettingsForm(
     }
 }
 
+/**
+ * Interactive Investec account summary card showing product type, account name, masked account
+ * number, available balance, and active selection highlight.
+ */
 @Composable
 fun BankAccountGlossyCard(
     account: BankAccountEntity,
@@ -1129,6 +1146,10 @@ fun BankAccountGlossyCard(
     }
 }
 
+/**
+ * Detailed liquidity card displaying available vs. current ledger balance and sync timestamp
+ * for the selected [BankAccountEntity].
+ */
 @Composable
 fun BalanceDetailedMetricsCard(
     account: BankAccountEntity
@@ -1296,6 +1317,10 @@ fun BalanceDetailedMetricsCard(
     }
 }
 
+/**
+ * Single transaction posting row showing credit/debit badge, merchant description, posting date,
+ * status, and formatted amount.
+ */
 @Composable
 fun TransactionRow(
     transaction: TransactionEntity,
@@ -1445,6 +1470,7 @@ fun TransactionRow(
     }
 }
 
+/** Placeholder card shown when no Investec accounts have been synced yet. */
 @Composable
 fun EmptyStateView(
     onRefresh: () -> Unit,
@@ -1539,6 +1565,7 @@ fun EmptyStateView(
 // VALUE FORMATTING HELPERS
 // ==========================================
 
+/** Maps an ISO-4217 [isoCode] (e.g., `"ZAR"`, `"USD"`) to its display currency symbol. */
 fun getCurrencySymbol(isoCode: String): String {
     return when (isoCode.uppercase()) {
         "ZAR" -> "R"
@@ -1549,11 +1576,13 @@ fun getCurrencySymbol(isoCode: String): String {
     }
 }
 
+/** Masks all but the final 4 digits of [accNum] for safe UI presentation. */
 fun maskAccountNumber(accNum: String): String {
     if (accNum.length < 5) return accNum
     return "****" + accNum.substring(accNum.length - 4)
 }
 
+/** Formats an ISO-8601 date string (`yyyy-MM-dd`) into a concise display label (`dd MMM yyyy`). */
 fun formatDate(rawDate: String): String {
     if (rawDate.isEmpty()) return ""
     return try {

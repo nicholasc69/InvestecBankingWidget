@@ -16,6 +16,12 @@ import java.io.FileNotFoundException
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Singleton lifecycle manager for the on-device LiteRT-LM [Engine].
+ *
+ * Pre-warms the selected Gemma `.litertlm` model asynchronously on `Dispatchers.IO` using a
+ * thread count scaled to available CPU cores, and supports safe teardown/reload when switching models.
+ */
 @Singleton
 class LiteRtEngineManager @Inject constructor(
     @ApplicationContext private val context: Context,
@@ -29,6 +35,9 @@ class LiteRtEngineManager @Inject constructor(
         startInitialization()
     }
 
+    /**
+     * Starts engine initialization if not already in flight and returns the shared [Deferred].
+     */
     @Synchronized
     fun startInitialization(): Deferred<Engine> {
         val existing = engineDeferred
@@ -65,10 +74,12 @@ class LiteRtEngineManager @Inject constructor(
         return deferred
     }
 
+    /** Suspends until the active LiteRT-LM [Engine] is initialized and returns it. */
     suspend fun getEngine(): Engine {
         return startInitialization().await()
     }
 
+    /** Closes any currently loaded [Engine] and initializes a fresh instance for the newly selected model. */
     suspend fun reloadEngine(): Engine {
         Log.d("LiteRtEngineManager", "Reloading engine with updated model selection...")
         synchronized(this) {

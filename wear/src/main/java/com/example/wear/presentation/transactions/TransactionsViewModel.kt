@@ -15,10 +15,15 @@ import com.example.data.repository.KeyValueSettings
 import com.example.data.sync.WearSettingsSyncHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 
+/** Transaction category filter applied to the Wear OS transactions feed. */
 enum class TransactionFilter {
     ALL, DEBIT, CREDIT, PENDING
 }
 
+/**
+ * Immutable UI state snapshot rendered across the Wear OS transactions, account picker, and
+ * connection settings screens.
+ */
 data class WearTransactionsUiState(
     val accounts: List<BankAccountEntity> = emptyList(),
     val selectedAccountId: String = "ALL",
@@ -36,6 +41,10 @@ data class WearTransactionsUiState(
     val connectionStatusMessage: String? = null
 )
 
+/**
+ * Hilt ViewModel driving the Wear OS banking experience: reactive account/transaction filtering,
+ * OpenAPI sync, sandbox/production toggling, and Wearable DataLayer credential sync from the phone.
+ */
 @HiltViewModel
 class TransactionsViewModel @Inject constructor(
     private val repository: BankRepository,
@@ -143,21 +152,25 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
+    /** Filters displayed transactions to [accountId] or `"ALL"` linked accounts. */
     fun selectAccount(accountId: String) {
         _selectedAccountId.value = accountId
         _reloadTrigger.value += 1
     }
 
+    /** Updates the active [TransactionFilter] pill selection. */
     fun setFilter(filter: TransactionFilter) {
         _filter.value = filter
         _reloadTrigger.value += 1
     }
 
+    /** Updates the case-insensitive search substring applied to transaction descriptions and amounts. */
     fun setSearchQuery(query: String) {
         _searchQuery.value = query
         _reloadTrigger.value += 1
     }
 
+    /** Persists the sandbox/production API mode toggle and triggers an immediate Investec sync. */
     fun setUseSandbox(useSandbox: Boolean) {
         viewModelScope.launch {
             _isSyncing.value = true
@@ -173,6 +186,7 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
+    /** Requests fresh Investec credentials from the paired Android phone app via Wearable DataLayer. */
     fun fetchCredentialsFromPhone() {
         viewModelScope.launch {
             _isSyncing.value = true
@@ -200,6 +214,7 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
+    /** Synchronizes accounts and transactions from the Investec OpenAPI into local Room storage. */
     fun syncData() {
         viewModelScope.launch {
             _isSyncing.value = true
@@ -214,10 +229,12 @@ class TransactionsViewModel @Inject constructor(
         }
     }
 
+    /** Dismisses the currently displayed sync error banner. */
     fun clearError() {
         _errorMessage.value = null
     }
 
+    /** Dismisses the transient connection status feedback message. */
     fun clearConnectionStatusMessage() {
         _connectionStatusMessage.value = null
     }

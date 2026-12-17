@@ -30,6 +30,7 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.play.services.wearable)
+            implementation(libs.androidx.datastore.preferences)
         }
     }
 }

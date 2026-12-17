@@ -1,15 +1,16 @@
 package com.example.receiver
 
 import android.annotation.SuppressLint
+import android.appwidget.AppWidgetManager
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import android.widget.RemoteViews
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.unit.DpSize
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.content.edit
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.Image
@@ -42,19 +43,27 @@ import androidx.glance.unit.ColorProvider
 import com.example.MainActivity
 import com.example.R
 import com.example.WidgetUnlockActivity
-import com.example.data.local.createDatabase
-import com.example.data.local.getDatabaseBuilder
+import com.example.data.local.BankDatabase
 import com.example.data.model.BankAccountEntity
 import com.example.data.model.TransactionEntity
+import com.example.data.repository.BankRepository
+import com.example.security.WidgetLockManager
+import dagger.hilt.EntryPoint
+import dagger.hilt.InstallIn
+import dagger.hilt.android.EntryPointAccessors
+import dagger.hilt.components.SingletonComponent
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
 
+/**
+ * Responsive layout tiers for the Jetpack Glance home screen widget across phone cover screens
+ * and unfolded inner displays.
+ */
 enum class WidgetLayoutTier {
     /** Galaxy Z Fold 8 5.5" Cover Screen compact grid or small resized widget. */
     COVER_COMPACT,
@@ -66,6 +75,11 @@ enum class WidgetLayoutTier {
     MAIN_EXPANDED
 }
 
+/**
+ * Maps a Glance widget [size] bucket to its corresponding [WidgetLayoutTier].
+ *
+ * @param size Current widget dimensions in `dp`.
+ */
 fun resolveWidgetLayoutTier(size: DpSize): WidgetLayoutTier {
     return when {
         size.width >= 420.dp -> WidgetLayoutTier.MAIN_EXPANDED
@@ -74,6 +88,10 @@ fun resolveWidgetLayoutTier(size: DpSize): WidgetLayoutTier {
     }
 }
 
+/**
+ * [GlanceAppWidgetReceiver] hosting [BankGlanceWidget] and reacting to `USER_PRESENT` and lock
+ * lifecycle events to enforce biometric privacy on the home screen.
+ */
 class BankWidgetProvider : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = BankGlanceWidget()
 
@@ -89,55 +107,49 @@ class BankWidgetProvider : GlanceAppWidgetReceiver() {
         val isUserPresentAction = intent.action == Intent.ACTION_USER_PRESENT
 
         if (isLockAction || isUserPresentAction) {
-            val prefs = context.getSharedPreferences("widget_security_prefs", Context.MODE_PRIVATE)
-            val lastAuthTime = prefs.getLong("last_authenticated_time", 0)
-            val isRecent = (System.currentTimeMillis() - lastAuthTime) < 300_000L
-
-            if (isLockAction || !isRecent) {
-                prefs.edit(commit = true) {
-                    putBoolean("widget_unlocked", false)
-                    putLong("last_authenticated_time", 0L)
-                }
+            if (isLockAction || !WidgetLockManager.isSessionValid(context)) {
+                WidgetLockManager.markLocked(context)
             }
         }
 
         super.onReceive(context, intent)
 
         if (intent.action == ACTION_UNLOCK_WIDGET) {
-            val pendingResult = goAsync()
-            CoroutineScope(Dispatchers.IO).launch {
-                try {
-                    BankGlanceWidget().updateAll(context)
-                    delay(2000)
-                } catch (e: Exception) {
-                    Log.e(TAG, "Error updating glance widget on unlock: ${e.message}", e)
-                } finally {
-                    pendingResult.finish()
-                }
-            }
+            refreshGlanceAsync(context.applicationContext)
             return
         }
 
-        if (isLockAction || isUserPresentAction) {
-            val prefs = context.getSharedPreferences("widget_security_prefs", Context.MODE_PRIVATE)
-            val isUnlocked = prefs.getBoolean("widget_unlocked", false)
-            if (!isUnlocked) {
-                val pendingResult = goAsync()
-                CoroutineScope(Dispatchers.IO).launch {
-                    try {
-                        BankGlanceWidget().updateAll(context)
-                        delay(2000)
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error updating glance widget on lock: ${e.message}", e)
-                    } finally {
-                        pendingResult.finish()
-                    }
-                }
+        if ((isLockAction || isUserPresentAction) && !WidgetLockManager.isUnlocked(context)) {
+            refreshGlanceAsync(context.applicationContext)
+        }
+    }
+
+    private fun refreshGlanceAsync(appContext: Context) {
+        val pendingResult = goAsync()
+        CoroutineScope(Dispatchers.IO).launch {
+            try {
+                BankGlanceWidget().updateAll(appContext)
+            } catch (e: Exception) {
+                Log.e(TAG, "Error updating glance widget: ${e.message}", e)
+            } finally {
+                pendingResult.finish()
             }
         }
     }
 }
 
+/** Hilt entry point granting [BankGlanceWidget] access to singleton database and repository instances. */
+@EntryPoint
+@InstallIn(SingletonComponent::class)
+interface BankWidgetEntryPoint {
+    fun bankDatabase(): BankDatabase
+    fun bankRepository(): BankRepository
+}
+
+/**
+ * Responsive Jetpack Glance home screen widget displaying Investec account balances and recent
+ * transactions when unlocked, or a biometric lock overlay when locked or expired.
+ */
 class BankGlanceWidget : GlanceAppWidget() {
 
     companion object {
@@ -152,20 +164,17 @@ class BankGlanceWidget : GlanceAppWidget() {
 
     override suspend fun provideGlance(context: Context, id: GlanceId) {
         Log.d("BankGlanceWidget", "provideGlance called")
-        val database = createDatabase(getDatabaseBuilder(context))
+        val entryPoint = EntryPointAccessors.fromApplication(
+            context.applicationContext,
+            BankWidgetEntryPoint::class.java
+        )
+        val database = entryPoint.bankDatabase()
+        val repository = entryPoint.bankRepository()
+
         var accounts = database.bankAccountDao().getAccounts()
 
         if (accounts.isEmpty()) {
             try {
-                val dataStoreFile = context.filesDir.resolve("datastore/settings.preferences_pb")
-                val dataStore = androidx.datastore.preferences.core.PreferenceDataStoreFactory.create { dataStoreFile }
-                val encryptedPrefs = context.getSharedPreferences("encrypted_app_settings", Context.MODE_PRIVATE)
-                val settings = com.example.di.AndroidKeyValueSettings(dataStore, encryptedPrefs)
-                val repository = com.example.data.repository.BankRepository(
-                    accountDao = database.bankAccountDao(),
-                    transactionDao = database.transactionDao(),
-                    settings = settings
-                )
                 repository.syncData()
                 accounts = database.bankAccountDao().getAccounts()
             } catch (e: Exception) {
@@ -179,16 +188,11 @@ class BankGlanceWidget : GlanceAppWidget() {
         } ?: emptyList()
 
         provideContent {
-            val prefs = context.getSharedPreferences("widget_security_prefs", Context.MODE_PRIVATE)
-            val isUnlocked = prefs.getBoolean("widget_unlocked", false)
-            val lastAuthTime = prefs.getLong("last_authenticated_time", 0)
-            val currentTime = System.currentTimeMillis()
-            val isExpired = (currentTime - lastAuthTime) > 300_000L // 5 minutes unlock session
-
+            val isSessionValid = WidgetLockManager.isSessionValid(context)
             val keyguardManager = context.getSystemService(Context.KEYGUARD_SERVICE) as android.app.KeyguardManager
             val isKeyguardLocked = keyguardManager.isKeyguardLocked
 
-            val showUnlocked = isUnlocked && !isExpired && !isKeyguardLocked
+            val showUnlocked = isSessionValid && !isKeyguardLocked
 
             BankWidgetContent(
                 context = context,
@@ -200,8 +204,30 @@ class BankGlanceWidget : GlanceAppWidget() {
             )
         }
     }
+
+    override fun onCompositionError(
+        context: Context,
+        glanceId: GlanceId,
+        appWidgetId: Int,
+        throwable: Throwable
+    ) {
+        Log.e("BankGlanceWidget", "Glance composition error for widget $appWidgetId", throwable)
+        val fallback = RemoteViews(context.packageName, R.layout.bank_widget_error_fallback)
+        AppWidgetManager.getInstance(context).updateAppWidget(appWidgetId, fallback)
+    }
 }
 
+/**
+ * Root Glance composable rendering either the biometric lock screen or one of three responsive
+ * banking dashboard tiers ([WidgetLayoutTier]).
+ *
+ * @param context Android context used to construct launch intents.
+ * @param showUnlocked Whether the biometric session is valid and the keyguard is unlocked.
+ * @param account Primary Investec account to highlight, or `null` if none cached.
+ * @param transactions Recent transactions for [account].
+ * @param allAccounts Up to three accounts shown in the expanded two-column tier.
+ * @param widgetSize Current Glance container [DpSize].
+ */
 @SuppressLint("RestrictedApi", "NonObservableLocale")
 @Composable
 fun BankWidgetContent(

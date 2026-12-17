@@ -72,6 +72,11 @@ import com.example.ui.adaptive.currentFoldableWindowState
 import java.text.DecimalFormat
 import java.util.Locale
 
+/**
+ * Financial Insights & Analytics screen displaying custom Compose Canvas visualizations
+ * (asset allocation donut, cash flow bars, category breakdown, 7-day trend, and top merchants)
+ * with foldable-adaptive Bento and Tabletop layouts.
+ */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AnalyticsScreen(
@@ -413,6 +418,7 @@ fun AnalyticsScreen(
     }
 }
 
+/** Horizontal filter chip strip allowing users to scope analytics to All Accounts or a single account. */
 @Composable
 fun AccountFilterRow(
     accounts: List<BankAccountEntity>,
@@ -470,6 +476,7 @@ fun AccountFilterRow(
     }
 }
 
+/** Summary KPI card presenting net balance, total inflows, total outflows, and savings rate. */
 @Composable
 fun MetricsSummaryCard(
     totalBalance: Double,
@@ -660,6 +667,7 @@ private fun CashFlowMetricItem(
     }
 }
 
+/** Animated Compose Canvas donut chart visualizing liquidity allocation across linked accounts. */
 @Composable
 fun DonutChartCard(
     allocations: List<AccountAllocation>,
@@ -794,6 +802,7 @@ fun DonutChartCard(
     }
 }
 
+/** Grouped bar chart comparing total credit inflows against debit outflows. */
 @Composable
 fun CashFlowBarChartCard(
     totalIncome: Double,
@@ -906,6 +915,7 @@ fun CashFlowBarChartCard(
     }
 }
 
+/** Categorized spending/income breakdown card rendered with proportional progress indicators. */
 @Composable
 fun CategoryBreakdownCard(
     categories: List<CategoryBreakdown>,
@@ -997,6 +1007,7 @@ fun CategoryBreakdownCard(
     }
 }
 
+/** Smooth Bezier area chart tracking net daily cash flow over the most recent 7 active days. */
 @Composable
 fun DailyTrendChartCard(
     trends: List<DailyTrendPoint>,
@@ -1102,6 +1113,7 @@ fun DailyTrendChartCard(
     }
 }
 
+/** Ranked outflow summary listing the top 5 merchants by total debit spend and transaction count. */
 @Composable
 fun TopMerchantsCard(
     merchants: List<MerchantOutflow>,

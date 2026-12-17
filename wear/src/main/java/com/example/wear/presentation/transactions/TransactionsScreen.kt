@@ -1,217 +1,314 @@
 package com.example.wear.presentation.transactions
 
 import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
-import androidx.compose.runtime.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.ArrowDownward
+import androidx.compose.material.icons.rounded.ArrowUpward
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
 import androidx.wear.compose.foundation.lazy.items
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.*
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.AppScaffold
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.Card
+import androidx.wear.compose.material3.CardDefaults
+import androidx.wear.compose.material3.CircularProgressIndicator
+import androidx.wear.compose.material3.CompactButton
+import androidx.wear.compose.material3.CompactButtonDefaults
+import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.FilledTonalButton
+import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.OutlinedCard
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TitleCard
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
+import androidx.wear.compose.ui.tooling.preview.WearPreviewFontScales
 import com.example.data.model.BankAccountEntity
 import com.example.data.model.TransactionEntity
-import com.example.wear.presentation.theme.*
+import com.example.wear.presentation.getCurrencySymbol
+import com.example.wear.presentation.theme.WearBankingTheme
 import java.text.DecimalFormat
 
+/**
+ * Primary Wear OS Material 3 Expressive screen displaying the active account balance summary,
+ * transaction filter controls, income/expense totals, and recent transactions in a
+ * [TransformingLazyColumn] with a bottom refresh [EdgeButton].
+ */
 @Composable
 fun TransactionsScreen(
     uiState: WearTransactionsUiState,
+    isAmbient: Boolean = false,
     onTransactionClicked: (TransactionEntity) -> Unit,
     onAccountPickerRequested: () -> Unit,
     onFilterSelected: (TransactionFilter) -> Unit,
     onRefreshClicked: () -> Unit,
     onClearError: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState()
-    val df = DecimalFormat("#,##0.00")
+    val columnState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
+    val df = remember { DecimalFormat("#,##0.00") }
+    val currencySymbol = getCurrencySymbol(uiState.selectedAccount?.currency ?: "ZAR")
 
-    Scaffold(
-        timeText = { TimeText() },
-        positionIndicator = { PositionIndicator(scalingLazyListState = listState) },
-        vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) }
-    ) {
-        ScalingLazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            state = listState,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(horizontal = 6.dp, vertical = 24.dp)
+    ScreenScaffold(
+        scrollState = columnState,
+        scrollIndicator = {
+            if (!LocalScrollCaptureInProgress.current) {
+                ScrollIndicator(state = columnState)
+            }
+        },
+        edgeButton = {
+            if (!isAmbient) {
+                EdgeButton(
+                    onClick = onRefreshClicked,
+                    enabled = !uiState.isSyncing,
+                    modifier = Modifier.scrollable(
+                        columnState,
+                        orientation = Orientation.Vertical,
+                        reverseDirection = true,
+                        overscrollEffect = rememberOverscrollEffect()
+                    )
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Refresh,
+                        contentDescription = "Refresh sync",
+                        modifier = Modifier.size(ButtonDefaults.IconSize)
+                    )
+                }
+            }
+        }
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = columnState,
+            contentPadding = contentPadding
         ) {
-
-            // 1. Account Summary Banner Header
+            // 1. Account Summary Card
             item {
                 AccountSummaryHeader(
                     selectedAccount = uiState.selectedAccount,
                     totalAccounts = uiState.accounts.size,
-                    onAccountPickerRequested = onAccountPickerRequested
+                    isAmbient = isAmbient,
+                    onAccountPickerRequested = onAccountPickerRequested,
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
                 )
             }
 
             // 2. Filter Bar (ALL, DEBIT, CREDIT, PENDING)
-            item {
-                Spacer(modifier = Modifier.height(6.dp))
-                FilterChipGroup(
-                    activeFilter = uiState.filter,
-                    onFilterSelected = onFilterSelected
-                )
+            if (!isAmbient) {
+                item {
+                    FilterButtonRow(
+                        activeFilter = uiState.filter,
+                        onFilterSelected = onFilterSelected,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(CompactButtonDefaults.minimumVerticalListContentPadding)
+                    )
+                }
             }
 
-            // 3. Sync Error Chip (if any)
+            // 3. Sync Error Card (if any)
             val err = uiState.errorMessage
             if (err != null) {
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Card(
                         onClick = onClearError,
-                        backgroundPainter = CardDefaults.cardBackgroundPainter(
-                            startBackgroundColor = Color(0xFF3E1A1A),
-                            endBackgroundColor = Color(0xFF3E1A1A)
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer,
+                            contentColor = MaterialTheme.colorScheme.onErrorContainer
                         ),
-                        modifier = Modifier.fillMaxWidth()
+                        transformation = SurfaceTransformation(transformationSpec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
                     ) {
-                        Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                            Text(
-                                text = err,
-                                style = MaterialTheme.typography.caption2,
-                                color = DebitRed,
-                                textAlign = TextAlign.Center
-                            )
-                            Text(
-                                text = "Tap to dismiss",
-                                style = MaterialTheme.typography.caption3,
-                                color = TextSecondary
-                            )
-                        }
+                        Text(
+                            text = err,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Tap to dismiss",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        )
                     }
                 }
             }
 
-            // 4. Loading Spinner (during sync)
-            if (uiState.isSyncing) {
+            // 4. Sync Progress Indicator
+            if (uiState.isSyncing && !isAmbient) {
                 item {
-                    Spacer(modifier = Modifier.height(8.dp))
                     Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.Center
                     ) {
                         CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp,
-                            indicatorColor = InvestecBlueAccent
+                            modifier = Modifier.size(20.dp),
+                            strokeWidth = 2.dp
                         )
-                        Spacer(modifier = Modifier.width(6.dp))
+                        Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Syncing...",
-                            style = MaterialTheme.typography.caption2,
-                            color = InvestecBlueAccent
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.primary
                         )
                     }
                 }
             }
 
-            // 5. Income / Expense Stats Banner
+            // 5. Income / Expense Summary Header
             if (uiState.transactions.isNotEmpty()) {
                 item {
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceEvenly
+                    ListHeader(
+                        transformation = SurfaceTransformation(transformationSpec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding)
                     ) {
-                        if (uiState.totalIncome > 0.0) {
-                            Text(
-                                text = "+R ${df.format(uiState.totalIncome)}",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = CreditGreen
-                            )
-                        }
-                        if (uiState.totalExpenses > 0.0) {
-                            Text(
-                                text = "-R ${df.format(uiState.totalExpenses)}",
-                                fontSize = 10.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = DebitRed
-                            )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceEvenly
+                        ) {
+                            if (uiState.totalIncome > 0.0) {
+                                Text(
+                                    text = "+$currencySymbol${df.format(uiState.totalIncome)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                            if (uiState.totalExpenses > 0.0) {
+                                Text(
+                                    text = "-$currencySymbol${df.format(uiState.totalExpenses)}",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
                         }
                     }
                 }
             }
 
-            // 6. Transactions List
+            // 6. Transactions List or Empty State
             if (uiState.transactions.isEmpty() && !uiState.isSyncing) {
                 item {
-                    Spacer(modifier = Modifier.height(12.dp))
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(12.dp)
+                    OutlinedCard(
+                        transformation = SurfaceTransformation(transformationSpec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
                     ) {
                         Text(
                             text = "No Transactions Found",
-                            style = MaterialTheme.typography.body2,
-                            color = TextSecondary,
-                            textAlign = TextAlign.Center
+                            style = MaterialTheme.typography.titleSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
                         Spacer(modifier = Modifier.height(4.dp))
                         Text(
-                            text = "Tap Refresh to sync from Investec",
-                            style = MaterialTheme.typography.caption3,
-                            color = TextSecondary.copy(alpha = 0.7f),
-                            textAlign = TextAlign.Center
+                            text = "Tap Refresh below to sync from Investec",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
             } else {
-                items(uiState.transactions) { tx ->
-                    Spacer(modifier = Modifier.height(4.dp))
+                items(
+                    items = uiState.transactions,
+                    key = { tx -> tx.uuid ?: "${tx.accountId}_${tx.id}" }
+                ) { tx ->
                     TransactionCardItem(
                         transaction = tx,
-                        currencySymbol = getCurrencySymbol(uiState.selectedAccount?.currency ?: "ZAR"),
-                        onClick = { onTransactionClicked(tx) }
+                        currencySymbol = currencySymbol,
+                        df = df,
+                        isAmbient = isAmbient,
+                        onClick = { onTransactionClicked(tx) },
+                        transformation = SurfaceTransformation(transformationSpec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
                     )
                 }
             }
 
-            // 7. Footer Action Buttons
-            item {
-                Spacer(modifier = Modifier.height(12.dp))
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Chip(
-                        onClick = onRefreshClicked,
-                        enabled = !uiState.isSyncing,
-                        label = {
-                            Text(
-                                text = if (uiState.isSyncing) "Syncing..." else "Refresh Sync",
-                                fontWeight = FontWeight.Bold,
-                                modifier = Modifier.fillMaxWidth(),
-                                textAlign = TextAlign.Center
-                            )
-                        },
-                        colors = ChipDefaults.secondaryChipColors()
-                    )
-
-                    Spacer(modifier = Modifier.height(4.dp))
-
-                    CompactChip(
+            // 7. Switch Account Button
+            if (!isAmbient) {
+                item {
+                    FilledTonalButton(
                         onClick = onAccountPickerRequested,
-                        label = {
-                            Text(
-                                text = "Switch Account",
-                                fontSize = 10.sp,
-                                color = InvestecBlueAccent
+                        icon = {
+                            Icon(
+                                imageVector = Icons.Rounded.SwapHoriz,
+                                contentDescription = "Switch account",
+                                modifier = Modifier.size(ButtonDefaults.IconSize)
                             )
                         },
-                        colors = ChipDefaults.chipColors(backgroundColor = Color.Transparent)
+                        label = {
+                            Text(
+                                text = "Accounts & Settings",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        transformation = SurfaceTransformation(transformationSpec),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                            .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
                     )
                 }
             }
@@ -223,113 +320,122 @@ fun TransactionsScreen(
 private fun AccountSummaryHeader(
     selectedAccount: BankAccountEntity?,
     totalAccounts: Int,
-    onAccountPickerRequested: () -> Unit
+    isAmbient: Boolean,
+    onAccountPickerRequested: () -> Unit,
+    transformation: SurfaceTransformation,
+    modifier: Modifier = Modifier
 ) {
-    val df = DecimalFormat("#,##0.00")
+    val df = remember { DecimalFormat("#,##0.00") }
     val title = selectedAccount?.accountName ?: "All Accounts"
     val symbol = getCurrencySymbol(selectedAccount?.currency ?: "ZAR")
     val balanceText = if (selectedAccount != null) {
         "$symbol${df.format(selectedAccount.availableBalance)}"
     } else {
-        "$totalAccounts Accounts Linked"
+        "$totalAccounts Accounts"
     }
     val subtitleText = if (selectedAccount != null) {
         "Available • ${maskAccNum(selectedAccount.accountNumber)}"
     } else {
-        "Tap to filter by account"
+        "Tap to filter or configure"
     }
 
-    Card(
+    val colors = if (isAmbient) {
+        CardDefaults.outlinedCardColors()
+    } else {
+        CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.primaryContainer,
+            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            titleColor = MaterialTheme.colorScheme.onPrimaryContainer,
+            subtitleColor = MaterialTheme.colorScheme.primary
+        )
+    }
+
+    TitleCard(
         onClick = onAccountPickerRequested,
-        backgroundPainter = CardDefaults.cardBackgroundPainter(
-            startBackgroundColor = InvestecNavy,
-            endBackgroundColor = InvestecNavy
-        ),
-        modifier = Modifier.fillMaxWidth()
-    ) {
-        Column(
-            modifier = Modifier.padding(4.dp),
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
+        colors = colors,
+        transformation = transformation,
+        modifier = modifier,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp)
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.AccountBalance,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.secondary,
+                    modifier = Modifier.size(14.dp)
+                )
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelMedium,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+        },
+        subtitle = {
             Text(
-                text = "INVESTEC",
-                fontSize = 9.sp,
-                fontWeight = FontWeight.Bold,
-                color = InvestecGold,
-                letterSpacing = 1.sp
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = title,
-                style = MaterialTheme.typography.caption1,
-                color = TextSecondary,
+                text = subtitleText,
+                style = MaterialTheme.typography.labelSmall,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = balanceText,
-                fontSize = 17.sp,
-                fontWeight = FontWeight.Bold,
-                color = Color.White
-            )
-
-            Spacer(modifier = Modifier.height(2.dp))
-
-            Text(
-                text = subtitleText,
-                fontSize = 10.sp,
-                color = InvestecBlueAccent
-            )
         }
+    ) {
+        Text(
+            text = balanceText,
+            style = MaterialTheme.typography.numeralMedium,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
     }
 }
 
 @Composable
-private fun FilterChipGroup(
+private fun FilterButtonRow(
     activeFilter: TransactionFilter,
-    onFilterSelected: (TransactionFilter) -> Unit
+    onFilterSelected: (TransactionFilter) -> Unit,
+    modifier: Modifier = Modifier
 ) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.Center,
-        verticalAlignment = Alignment.CenterVertically
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(2.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
     ) {
-        TransactionFilter.entries.forEach { filter ->
-            val isSelected = activeFilter == filter
-            val labelText = when (filter) {
-                TransactionFilter.ALL -> "All"
-                TransactionFilter.DEBIT -> "Debits"
-                TransactionFilter.CREDIT -> "Credits"
-                TransactionFilter.PENDING -> "Pending"
+        val pairs = TransactionFilter.entries.chunked(2)
+        pairs.forEach { rowFilters ->
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(4.dp, Alignment.CenterHorizontally)
+            ) {
+                rowFilters.forEach { filter ->
+                    val isSelected = activeFilter == filter
+                    val labelText = when (filter) {
+                        TransactionFilter.ALL -> "All"
+                        TransactionFilter.DEBIT -> "Debits"
+                        TransactionFilter.CREDIT -> "Credits"
+                        TransactionFilter.PENDING -> "Pending"
+                    }
+                    CompactButton(
+                        onClick = { onFilterSelected(filter) },
+                        colors = if (isSelected) {
+                            ButtonDefaults.buttonColors()
+                        } else {
+                            ButtonDefaults.filledTonalButtonColors()
+                        },
+                        label = {
+                            Text(
+                                text = labelText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        },
+                        modifier = Modifier.weight(1f)
+                    )
+                }
             }
-
-            CompactChip(
-                onClick = { onFilterSelected(filter) },
-                label = {
-                    Text(
-                        text = labelText,
-                        fontSize = 9.sp,
-                        fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal
-                    )
-                },
-                colors = if (isSelected) {
-                    ChipDefaults.chipColors(
-                        backgroundColor = InvestecBlueAccent,
-                        contentColor = Color.Black
-                    )
-                } else {
-                    ChipDefaults.chipColors(
-                        backgroundColor = SurfaceDark,
-                        contentColor = TextSecondary
-                    )
-                },
-                modifier = Modifier.padding(horizontal = 2.dp)
-            )
         }
     }
 }
@@ -338,63 +444,71 @@ private fun FilterChipGroup(
 private fun TransactionCardItem(
     transaction: TransactionEntity,
     currencySymbol: String,
-    onClick: () -> Unit
+    df: DecimalFormat,
+    isAmbient: Boolean,
+    onClick: () -> Unit,
+    transformation: SurfaceTransformation,
+    modifier: Modifier = Modifier
 ) {
     val isCredit = transaction.type.equals("CREDIT", ignoreCase = true)
-    val amountColor = if (isCredit) CreditGreen else Color.White
+    val amountColor = if (isCredit) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.onSurface
+    }
     val signSymbol = if (isCredit) "+" else "-"
-    val df = DecimalFormat("#,##0.00")
     val formattedAmount = "$signSymbol$currencySymbol${df.format(transaction.amount)}"
-
-    val iconColor = if (isCredit) CreditGreen else DebitRed
-    val iconBadge = if (isCredit) "↓" else "↑"
+    val badgeColor = if (isCredit) {
+        MaterialTheme.colorScheme.tertiary
+    } else {
+        MaterialTheme.colorScheme.error
+    }
 
     Card(
         onClick = onClick,
-        backgroundPainter = CardDefaults.cardBackgroundPainter(
-            startBackgroundColor = CardBackground,
-            endBackgroundColor = CardBackground
-        ),
-        modifier = Modifier.fillMaxWidth()
+        colors = if (isAmbient) {
+            CardDefaults.outlinedCardColors()
+        } else {
+            CardDefaults.cardColors()
+        },
+        transformation = transformation,
+        modifier = modifier
     ) {
         Row(
-            modifier = Modifier.padding(vertical = 2.dp),
+            modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(22.dp)
+                    .size(24.dp)
                     .background(
-                        color = iconColor.copy(alpha = 0.2f),
-                        shape = androidx.compose.foundation.shape.CircleShape
+                        color = badgeColor.copy(alpha = 0.18f),
+                        shape = CircleShape
                     ),
                 contentAlignment = Alignment.Center
             ) {
-                Text(
-                    text = iconBadge,
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = iconColor
+                Icon(
+                    imageVector = if (isCredit) Icons.Rounded.ArrowDownward else Icons.Rounded.ArrowUpward,
+                    contentDescription = if (isCredit) "Credit" else "Debit",
+                    tint = badgeColor,
+                    modifier = Modifier.size(14.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(8.dp))
 
-            Column(
-                modifier = Modifier.weight(1f)
-            ) {
+            Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = transaction.description,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.SemiBold,
-                    color = Color.White,
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = transaction.postingDate ?: transaction.transactionDate ?: transaction.transactionType,
-                    fontSize = 9.sp,
-                    color = TextSecondary,
+                    style = MaterialTheme.typography.bodyExtraSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
@@ -404,25 +518,82 @@ private fun TransactionCardItem(
 
             Text(
                 text = formattedAmount,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.labelSmall,
                 color = amountColor,
-                textAlign = TextAlign.End
+                fontWeight = FontWeight.Bold,
+                textAlign = TextAlign.End,
+                maxLines = 1
             )
         }
     }
 }
 
-private fun getCurrencySymbol(currency: String): String {
-    return when (currency.uppercase()) {
-        "ZAR" -> "R "
-        "USD" -> "$ "
-        "EUR" -> "€ "
-        "GBP" -> "£ "
-        else -> "$currency "
-    }
-}
-
 private fun maskAccNum(accNum: String): String {
     return if (accNum.length > 4) "•••• ${accNum.takeLast(4)}" else accNum
+}
+
+@WearPreviewDevices
+@WearPreviewFontScales
+@Composable
+private fun TransactionsScreenPreview() {
+    val sampleAccount = BankAccountEntity(
+        accountId = "acc-1",
+        accountNumber = "1001234567",
+        accountName = "Private Bank",
+        referenceName = "Primary",
+        productName = "Private Bank Account",
+        kycCompliant = true,
+        profileId = "prof-1",
+        profileName = "Client",
+        currentBalance = 54321.0,
+        availableBalance = 52100.0,
+        currency = "ZAR"
+    )
+    val sampleTxs = listOf(
+        TransactionEntity(
+            id = 1L,
+            accountId = "acc-1",
+            type = "DEBIT",
+            transactionType = "Card",
+            status = "POSTED",
+            description = "Woolworths Food",
+            amount = 450.50,
+            runningBalance = 52100.0,
+            postingDate = "2026-08-01",
+            transactionDate = "2026-08-01",
+            uuid = "tx-1"
+        ),
+        TransactionEntity(
+            id = 2L,
+            accountId = "acc-1",
+            type = "CREDIT",
+            transactionType = "EFT",
+            status = "POSTED",
+            description = "Salary Deposit",
+            amount = 25000.0,
+            runningBalance = 52550.50,
+            postingDate = "2026-08-01",
+            transactionDate = "2026-08-01",
+            uuid = "tx-2"
+        )
+    )
+    WearBankingTheme(useDynamicColor = false) {
+        AppScaffold {
+            TransactionsScreen(
+                uiState = WearTransactionsUiState(
+                    accounts = listOf(sampleAccount),
+                    selectedAccountId = sampleAccount.accountId,
+                    selectedAccount = sampleAccount,
+                    transactions = sampleTxs,
+                    totalIncome = 25000.0,
+                    totalExpenses = 450.50
+                ),
+                onTransactionClicked = {},
+                onAccountPickerRequested = {},
+                onFilterSelected = {},
+                onRefreshClicked = {},
+                onClearError = {}
+            )
+        }
+    }
 }

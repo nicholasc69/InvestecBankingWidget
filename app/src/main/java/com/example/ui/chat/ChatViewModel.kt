@@ -29,6 +29,10 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
+/**
+ * ViewModel managing the on-device LiteRT-LM conversation lifecycle, model switching, streamed
+ * token generation, and active-profile account context for [ChatScreen].
+ */
 @HiltViewModel
 class ChatViewModel @Inject constructor(
     application: Application,
@@ -49,6 +53,8 @@ class ChatViewModel @Inject constructor(
     val messages = mutableStateListOf<Message>()
     var inputText by mutableStateOf("")
     var isInitializing by mutableStateOf(true)
+    var isGenerating by mutableStateOf(false)
+        private set
     var initializationError by mutableStateOf<String?>(null)
     var showModelManager by mutableStateOf(false)
 
@@ -78,32 +84,39 @@ class ChatViewModel @Inject constructor(
         initializeEngine()
     }
 
+    /** Refreshes local model statuses and opens the Model Manager dialog. */
     fun openModelManager() {
         downloadManager.refreshAllModelStates()
         showModelManager = true
     }
 
+    /** Dismisses the Model Manager dialog. */
     fun closeModelManager() {
         showModelManager = false
     }
 
+    /** Initiates a download for [model] via [ModelDownloadManager]. */
     fun downloadModel(model: ModelInfo, customUrl: String? = null) {
         downloadManager.downloadModel(model, customUrl)
     }
 
+    /** Cancels an active download for [modelId]. */
     fun cancelDownload(modelId: String) {
         downloadManager.cancelDownload(modelId)
     }
 
+    /** Deletes downloaded weights for [modelId]. */
     fun deleteModel(modelId: String) {
         downloadManager.deleteModel(modelId)
     }
 
+    /** Switches the active model to [modelId] and reloads the LiteRT-LM engine and conversation. */
     fun selectAndSwitchModel(modelId: String) {
         downloadManager.setSelectedModel(modelId)
         reinitializeEngine()
     }
 
+    /** Tears down the current conversation and reloads [LiteRtEngineManager] with the selected model. */
     fun reinitializeEngine() {
         isInitializing = true
         initializationError = null
@@ -199,24 +212,31 @@ class ChatViewModel @Inject constructor(
         }
     }
 
+    /** Updates the draft prompt text in the chat composer. */
     fun onInputTextChanged(text: String) {
         inputText = text
     }
 
+    /** Populates and submits a preset banking [prompt] if the engine is idle and ready. */
     fun sendQuickPrompt(prompt: String) {
-        if (prompt.isBlank()) return
+        if (prompt.isBlank() || isInitializing || isGenerating) return
         inputText = prompt
-        if (!isInitializing && conversation != null) {
+        if (conversation != null) {
             sendMessage()
         }
     }
 
+    /**
+     * Sends [inputText] to the active LiteRT-LM conversation and streams generated tokens into
+     * [messages] (guarded against concurrent invocations via [isGenerating]).
+     */
     fun sendMessage() {
         val query = inputText
-        if (query.isBlank() || isInitializing) return
+        if (query.isBlank() || isInitializing || isGenerating) return
 
         val currentConversation = conversation ?: return
 
+        isGenerating = true
         messages.add(Message(text = query, isUser = true))
         inputText = ""
 
@@ -248,7 +268,7 @@ class ChatViewModel @Inject constructor(
                         messages[botMessageIndex] = Message(text = fullResponse, isUser = false)
                     }
                 }
-                Log.d("ChatViewModel", "Full response: '$fullResponse'")
+                Log.d("ChatViewModel", "Full response length: ${fullResponse.length}")
             } catch (e: Exception) {
                 Log.e("ChatViewModel", "Error sending message", e)
                 withContext(Dispatchers.Main) {
@@ -258,6 +278,10 @@ class ChatViewModel @Inject constructor(
                     } else {
                         messages.add(Message(text = errorMessage, isUser = false))
                     }
+                }
+            } finally {
+                withContext(Dispatchers.Main) {
+                    isGenerating = false
                 }
             }
         }

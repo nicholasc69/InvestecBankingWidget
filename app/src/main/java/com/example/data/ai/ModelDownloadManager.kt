@@ -21,6 +21,13 @@ import java.util.concurrent.TimeUnit
 import javax.inject.Inject
 import javax.inject.Singleton
 
+/**
+ * Manages discovery, HTTPS downloading, cancellation, deletion, and selection of local LiteRT-LM
+ * model weights stored under the app's external files directory.
+ *
+ * Restricts download URLs to HTTPS on trusted model hosts (`huggingface.co`, `storage.googleapis.com`)
+ * and restricts `/data/local/tmp/` ADB fallback discovery to debug builds.
+ */
 @Singleton
 class ModelDownloadManager @Inject constructor(
     @ApplicationContext private val context: Context
@@ -52,6 +59,7 @@ class ModelDownloadManager @Inject constructor(
         refreshAllModelStates()
     }
 
+    /** Directory storing downloaded `.litertlm` model weight files. */
     val modelsDir: File
         get() {
             val dir = File(context.getExternalFilesDir(null), "models")
@@ -61,6 +69,7 @@ class ModelDownloadManager @Inject constructor(
             return dir
         }
 
+    /** Re-scans local storage and updates [downloadStates] for every model in [ModelCatalog]. */
     fun refreshAllModelStates() {
         val map = mutableMapOf<String, DownloadState>()
         for (model in ModelCatalog.ALL_MODELS) {
@@ -80,6 +89,11 @@ class ModelDownloadManager @Inject constructor(
         _downloadStates.value = map
     }
 
+    /**
+     * Resolves the local weight [File] for [model], or `null` if not yet downloaded.
+     *
+     * Checks app external storage first and falls back to `/data/local/tmp/` in debug builds only.
+     */
     fun getDownloadedFile(model: ModelInfo): File? {
         // 1. Check app external models directory
         val localFile = File(modelsDir, model.fileName)
@@ -110,21 +124,30 @@ class ModelDownloadManager @Inject constructor(
         return host == "huggingface.co" || host.endsWith(".huggingface.co") || host == "storage.googleapis.com"
     }
 
+    /** Returns metadata for the currently selected model. */
     fun getSelectedModel(): ModelInfo {
         return ModelCatalog.getById(_selectedModelId.value)
     }
 
+    /** Returns the downloaded [File] for the currently selected model, or `null` if unavailable. */
     fun getSelectedModelFile(): File? {
         val selected = getSelectedModel()
         return getDownloadedFile(selected)
     }
 
+    /** Persists [modelId] as the active model selection and refreshes download state snapshots. */
     fun setSelectedModel(modelId: String) {
         prefs.edit().putString(KEY_SELECTED_MODEL, modelId).apply()
         _selectedModelId.value = modelId
         refreshAllModelStates()
     }
 
+    /**
+     * Starts an asynchronous streaming download for [model] into [modelsDir], reporting progress via [downloadStates].
+     *
+     * @param model Target [ModelInfo] from [ModelCatalog].
+     * @param customUrl Optional override HTTPS URL on an allowed model host.
+     */
     fun downloadModel(model: ModelInfo, customUrl: String? = null) {
         if (activeJobs.containsKey(model.id)) return
 
@@ -234,6 +257,7 @@ class ModelDownloadManager @Inject constructor(
         activeJobs[model.id] = job
     }
 
+    /** Cancels an in-progress download for [modelId] and deletes any partial `.tmp` file. */
     fun cancelDownload(modelId: String) {
         activeCalls[modelId]?.cancel()
         activeJobs[modelId]?.cancel()
@@ -247,6 +271,7 @@ class ModelDownloadManager @Inject constructor(
         updateModelState(modelId, DownloadState.NotDownloaded)
     }
 
+    /** Deletes the locally downloaded model weight file for [modelId] and refreshes state. */
     fun deleteModel(modelId: String) {
         val model = ModelCatalog.getById(modelId)
         val file = File(modelsDir, model.fileName)
