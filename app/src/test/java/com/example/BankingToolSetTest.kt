@@ -242,9 +242,99 @@ class BankingToolSetTest {
         assertEquals(1, getAllTransactionsMethod!!.parameterCount)
         assertEquals(String::class.java, getAllTransactionsMethod.parameterTypes[0])
 
+        val getSpendingSummaryMethod = methods.firstOrNull { it.name == "getSpendingSummary" }
+        assertNotNull(getSpendingSummaryMethod)
+        assertEquals(1, getSpendingSummaryMethod!!.parameterCount)
+        assertEquals(String::class.java, getSpendingSummaryMethod.parameterTypes[0])
+
         val syncBankingDataMethod = methods.firstOrNull { it.name == "syncBankingData" }
         assertNotNull(syncBankingDataMethod)
         assertEquals(0, syncBankingDataMethod!!.parameterCount)
+    }
+
+    @Test
+    fun testGetAllAccountsMasksAccountNumber() = runTest {
+        val account = BankAccountEntity(
+            accountId = "acc-mask-1",
+            accountNumber = "10099887766",
+            accountName = "Primary Cheque",
+            referenceName = "Ref",
+            productName = "Private Bank Account",
+            kycCompliant = true,
+            profileId = "prof-1",
+            profileName = "Nick",
+            currentBalance = 25000.0,
+            availableBalance = 24000.0,
+            currency = "ZAR"
+        )
+        db.bankAccountDao().insertAccounts(listOf(account))
+
+        val result = toolSet.getAllAccounts()
+        assertTrue(result.contains("••••7766"))
+        assertTrue(!result.contains("10099887766"))
+        assertTrue(result.contains("Private Bank Account"))
+    }
+
+    @Test
+    fun testGetAllTransactionsCapsPayloadAndGetSpendingSummaryAggregatesCorrectly() = runTest {
+        val account = BankAccountEntity(
+            accountId = "acc-spend-1",
+            accountNumber = "10012345678",
+            accountName = "Private Bank",
+            referenceName = "Primary",
+            productName = "Private Bank Account",
+            kycCompliant = true,
+            profileId = "prof-1",
+            profileName = "Nick",
+            currentBalance = 50000.0,
+            availableBalance = 49000.0,
+            currency = "ZAR"
+        )
+        db.bankAccountDao().insertAccounts(listOf(account))
+
+        val transactions = buildList {
+            add(
+                com.example.data.model.TransactionEntity(
+                    accountId = "acc-spend-1",
+                    type = "CREDIT",
+                    transactionType = "Deposit",
+                    status = "POSTED",
+                    description = "SALARY DEPOSIT",
+                    amount = 20000.0,
+                    runningBalance = 50000.0,
+                    postingDate = "2026-06-25",
+                    transactionDate = "2026-06-25",
+                    uuid = "uuid-salary"
+                )
+            )
+            repeat(40) { idx ->
+                add(
+                    com.example.data.model.TransactionEntity(
+                        accountId = "acc-spend-1",
+                        type = "DEBIT",
+                        transactionType = "CardPurchase",
+                        status = "POSTED",
+                        description = if (idx % 2 == 0) "WOOLWORTHS SANDTON" else "COFFEE ROASTERY",
+                        amount = 100.0 + idx,
+                        runningBalance = 40000.0 - idx * 100.0,
+                        postingDate = "2026-06-${(idx % 20) + 1}".padEnd(10, '0'),
+                        transactionDate = "2026-06-01",
+                        uuid = "uuid-debit-$idx"
+                    )
+                )
+            }
+        }
+        db.transactionDao().insertTransactions(transactions)
+
+        val allResult = toolSet.getAllTransactions("ALL")
+        assertTrue(allResult.contains("\"totalCount\":41"))
+        assertTrue(allResult.contains("\"returnedCount\":${BankingToolSet.MAX_RETURNED_TRANSACTIONS}"))
+
+        val summary = toolSet.getSpendingSummary("ALL")
+        assertTrue(summary.contains("\"transactionCount\":41"))
+        assertTrue(summary.contains("\"totalInflows\":20000.0"))
+        assertTrue(summary.contains("Retail & Groceries"))
+        assertTrue(summary.contains("WOOLWORTHS SANDTON"))
     }
 
     @Test

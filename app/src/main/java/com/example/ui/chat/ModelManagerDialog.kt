@@ -59,6 +59,7 @@ import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ai.DownloadState
+import com.example.data.ai.InferenceBackendPreference
 import com.example.data.ai.ModelCatalog
 import com.example.data.ai.ModelInfo
 import com.example.ui.adaptive.FoldableLayoutMode
@@ -77,7 +78,10 @@ fun ModelManagerDialog(
     onDownloadModel: (ModelInfo, customUrl: String?) -> Unit,
     onCancelDownload: (String) -> Unit,
     onDeleteModel: (String) -> Unit,
-    onSelectModel: (String) -> Unit
+    onSelectModel: (String) -> Unit,
+    backendPreference: InferenceBackendPreference = InferenceBackendPreference.GPU_AUTO,
+    activeBackendLabel: String = "GPU",
+    onSelectBackendPreference: (InferenceBackendPreference) -> Unit = {}
 ) {
     val foldableState = currentFoldableWindowState()
     val maxDialogWidth = when (foldableState.layoutMode) {
@@ -163,24 +167,78 @@ fun ModelManagerDialog(
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFE0E2EC))
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.Top
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
-                            tint = Color(0xFF001B3E),
-                            modifier = Modifier
-                                .size(18.dp)
-                                .padding(top = 2.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Download model directly via app or push `.litertlm` file via ADB to `/data/local/tmp/`.",
-                            fontSize = 12.sp,
-                            color = Color(0xFF1A1C1E)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Hardware Acceleration",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1A1C1E)
+                            )
+                            Text(
+                                text = "Active: $activeBackendLabel",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF001B3E)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            InferenceBackendPreference.entries.forEach { option ->
+                                val isSelected = option == backendPreference
+                                Surface(
+                                    onClick = { onSelectBackendPreference(option) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("backend_toggle_${option.storageKey}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) Color(0xFF001B3E) else Color(0xFFFDFBFF),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) Color(0xFF001B3E) else Color(0xFFC4C6D0)
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = option.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) Color.White else Color(0xFF1A1C1E),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = Color(0xFF001B3E),
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .padding(top = 2.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "GPU (Auto) uses OpenCL acceleration when available and falls back to 4-thread CPU automatically.",
+                                fontSize = 11.sp,
+                                color = Color(0xFF44474E)
+                            )
+                        }
                     }
                 }
 

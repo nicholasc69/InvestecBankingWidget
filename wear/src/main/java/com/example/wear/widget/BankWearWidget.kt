@@ -93,21 +93,33 @@ class BankWearWidget(
 
         val (primaryAccount, totalAccounts, lastTx) = resolveSnapshot(context)
 
-        return WearWidgetDocument(
-            background = {
-                RemoteBox(
-                    modifier = RemoteModifier.fillMaxSize()
-                        .background(Color(0xFF001B3E).rc)
-                )
-            }
-        ) {
-            BankWearWidgetContent(
-                isLarge = isLarge,
-                account = primaryAccount,
-                totalAccounts = totalAccounts,
-                lastTx = lastTx
+        return buildWidgetDocument(
+            isLarge = isLarge,
+            primaryAccount = primaryAccount,
+            totalAccounts = totalAccounts,
+            lastTx = lastTx
+        )
+    }
+
+    private fun buildWidgetDocument(
+        isLarge: Boolean,
+        primaryAccount: BankAccountEntity?,
+        totalAccounts: Int,
+        lastTx: TransactionEntity?
+    ): WearWidgetData = WearWidgetDocument(
+        background = {
+            RemoteBox(
+                modifier = RemoteModifier.fillMaxSize()
+                    .background(Color(0xFF001B3E).rc)
             )
         }
+    ) {
+        BankWearWidgetContent(
+            isLarge = isLarge,
+            account = primaryAccount,
+            totalAccounts = totalAccounts,
+            lastTx = lastTx
+        )
     }
 
     private suspend fun resolveSnapshot(

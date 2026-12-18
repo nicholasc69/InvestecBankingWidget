@@ -1,6 +1,7 @@
 package com.example.ui.chat
 
 import android.app.Application
+import android.os.SystemClock
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
@@ -9,6 +10,7 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.example.data.ai.BankingToolSet
+import com.example.data.ai.InferenceBackendPreference
 import com.example.data.ai.LiteRtEngineManager
 import com.example.data.ai.ModelDownloadManager
 import com.example.data.ai.ModelInfo
@@ -18,20 +20,30 @@ import com.google.ai.edge.litertlm.Contents
 import com.google.ai.edge.litertlm.Conversation
 import com.google.ai.edge.litertlm.ConversationConfig
 import com.google.ai.edge.litertlm.Engine
+import com.google.ai.edge.litertlm.SamplerConfig
+import com.google.ai.edge.litertlm.ThinkingConfig
 import com.google.ai.edge.litertlm.tool
 import dagger.hilt.android.lifecycle.HiltViewModel
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 import javax.inject.Inject
 
 /**
- * ViewModel managing the on-device LiteRT-LM conversation lifecycle, model switching, streamed
- * token generation, and active-profile account context for [ChatScreen].
+ * ViewModel managing the on-device LiteRT-LM conversation lifecycle, model & backend switching,
+ * streamed token generation, cancellation, context resets, and active-profile account context for
+ * [ChatScreen].
  */
 @HiltViewModel
 class ChatViewModel @Inject constructor(
@@ -45,10 +57,14 @@ class ChatViewModel @Inject constructor(
         try {
             getApplication<Application>().assets.open("system_prompt.txt").bufferedReader().use { it.readText() }
         } catch (e: Exception) {
-            Log.e("ChatViewModel", "Error loading system_prompt.txt from assets", e)
+            Log.e(TAG, "Error loading system_prompt.txt from assets", e)
             ""
         }
     }
+
+    /** Independent scope pinned to the engine's single-thread dispatcher so cleanup completes even after [onCleared]. */
+    private val conversationScope = CoroutineScope(SupervisorJob() + engineManager.engineDispatcher)
+    private val conversationMutex = Mutex()
 
     val messages = mutableStateListOf<Message>()
     var inputText by mutableStateOf("")
@@ -60,6 +76,8 @@ class ChatViewModel @Inject constructor(
 
     val selectedModelId: StateFlow<String> = downloadManager.selectedModelId
     val downloadStates = downloadManager.downloadStates
+    val activeBackendLabel: StateFlow<String> = engineManager.activeBackendLabel
+    val backendPreference: StateFlow<InferenceBackendPreference> = engineManager.backendPreference
 
     val accounts: StateFlow<List<BankAccountEntity>> = repository.getAccountsFlow()
         .map { allAccounts ->
@@ -69,7 +87,7 @@ class ChatViewModel @Inject constructor(
             } else {
                 allAccounts
             }
-            if (profileAccounts.isNotEmpty()) profileAccounts else allAccounts
+            profileAccounts.ifEmpty { allAccounts }
         }
         .stateIn(
             scope = viewModelScope,
@@ -116,50 +134,87 @@ class ChatViewModel @Inject constructor(
         reinitializeEngine()
     }
 
-    /** Tears down the current conversation and reloads [LiteRtEngineManager] with the selected model. */
+    /** Updates the hardware acceleration preference (GPU Auto vs CPU) and reloads the engine. */
+    fun selectBackendPreference(preference: InferenceBackendPreference) {
+        if (engineManager.backendPreference.value == preference) return
+        engineManager.setBackendPreference(preference)
+        reinitializeEngine()
+    }
+
+    /** Signals the active LiteRT-LM conversation to cancel streaming token generation immediately. */
+    fun stopGeneration() {
+        if (!isGenerating) return
+        try {
+            conversation?.cancelProcess()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error cancelling generation: ${e.message}")
+        }
+    }
+
+    /**
+     * Resets the active chat conversation and KV-cache while keeping the warm [Engine] loaded,
+     * restoring crisp latency after long multi-turn sessions.
+     */
+    fun resetConversation() {
+        if (isInitializing) return
+        conversationScope.launch {
+            withContext(Dispatchers.Main) {
+                isInitializing = true
+            }
+            try {
+                conversationMutex.withLock {
+                    releaseConversationLocked()
+                    val activeEngine = engine ?: engineManager.getEngine().also { engine = it }
+                    conversation = activeEngine.createConversation(buildConversationConfig())
+                }
+                withContext(Dispatchers.Main) {
+                    messages.clear()
+                    messages.add(Message(text = WELCOME_MESSAGE, isUser = false))
+                    isInitializing = false
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Failed to reset conversation", e)
+                withContext(Dispatchers.Main) {
+                    isInitializing = false
+                }
+            }
+        }
+    }
+
+    /** Tears down the current conversation and reloads [LiteRtEngineManager] with the selected model/backend. */
     fun reinitializeEngine() {
         isInitializing = true
         initializationError = null
-        try {
-            conversation?.close()
-        } catch (e: Exception) {
-            Log.w("ChatViewModel", "Error closing old conversation: ${e.message}")
-        }
-        conversation = null
-        engine = null
 
-        viewModelScope.launch {
+        conversationScope.launch {
             try {
-                val newEngine = engineManager.reloadEngine()
-                engine = newEngine
-
-                withContext(Dispatchers.IO) {
-                    val convConfig = ConversationConfig(
-                        systemInstruction = Contents.of(systemPrompt),
-                        tools = listOf(tool(BankingToolSet(repository))),
-                        automaticToolCalling = true
-                    )
-                    conversation = newEngine.createConversation(convConfig)
+                conversationMutex.withLock {
+                    releaseConversationLocked()
+                    engine = null
+                    val newEngine = engineManager.reloadEngine()
+                    engine = newEngine
+                    conversation = newEngine.createConversation(buildConversationConfig())
                 }
-                isInitializing = false
                 withContext(Dispatchers.Main) {
+                    isInitializing = false
                     val currentModelName = downloadManager.getSelectedModel().name
+                    val backend = engineManager.activeBackendLabel.value
                     messages.add(
                         Message(
-                            text = "Model changed to **$currentModelName**. AI Engine successfully initialized and ready to assist!",
+                            text = "Engine ready: **$currentModelName** on **$backend**.",
                             isUser = false,
                             isSystem = true
                         )
                     )
                 }
             } catch (e: Exception) {
-                Log.e("ChatViewModel", "Failed to re-initialize engine", e)
-                isInitializing = false
-                initializationError = e.message
+                Log.e(TAG, "Failed to re-initialize engine", e)
                 withContext(Dispatchers.Main) {
+                    isInitializing = false
+                    initializationError = e.message
                     messages.add(
                         Message(
-                            text = "Failed to load model: ${e.localizedMessage ?: e.message}. Click model icon to download model.",
+                            text = "Failed to load model: ${e.localizedMessage ?: e.message}. Tap the model button to download a model.",
                             isUser = false,
                             isSystem = true
                         )
@@ -170,36 +225,25 @@ class ChatViewModel @Inject constructor(
     }
 
     private fun initializeEngine() {
-        Log.d("ChatViewModel", "Requesting LiteRT-LM Engine from LiteRtEngineManager")
-        viewModelScope.launch {
+        Log.d(TAG, "Requesting LiteRT-LM Engine from LiteRtEngineManager")
+        conversationScope.launch {
             try {
                 val newEngine = engineManager.getEngine()
-                engine = newEngine
-
-                withContext(Dispatchers.IO) {
-                    val convConfig = ConversationConfig(
-                        systemInstruction = Contents.of(systemPrompt),
-                        tools = listOf(tool(BankingToolSet(repository))),
-                        automaticToolCalling = true
-                    )
-                    conversation = newEngine.createConversation(convConfig)
+                conversationMutex.withLock {
+                    engine = newEngine
+                    conversation = newEngine.createConversation(buildConversationConfig())
                 }
-                isInitializing = false
                 withContext(Dispatchers.Main) {
+                    isInitializing = false
                     if (messages.isEmpty()) {
-                        messages.add(
-                            Message(
-                                text = "Hello! I'm Alex, your professional Investec Private Banking financial advisor. I can help you analyze your accounts, view recent transaction histories, synchronize your banking data, or plan your payments. How can I assist you with your financial goals today?",
-                                isUser = false
-                            )
-                        )
+                        messages.add(Message(text = WELCOME_MESSAGE, isUser = false))
                     }
                 }
             } catch (e: Exception) {
-                Log.e("ChatViewModel", "Failed to initialize engine", e)
-                isInitializing = false
-                initializationError = e.message
+                Log.e(TAG, "Failed to initialize engine", e)
                 withContext(Dispatchers.Main) {
+                    isInitializing = false
+                    initializationError = e.message
                     messages.add(
                         Message(
                             text = "Model initialisation warning: ${e.localizedMessage ?: e.message}\nTap the Model button at the top to download gemma-4-e2b-it or gemma-4-e4b-it.",
@@ -209,6 +253,40 @@ class ChatViewModel @Inject constructor(
                     )
                 }
             }
+        }
+    }
+
+    private fun buildConversationConfig(): ConversationConfig {
+        return ConversationConfig(
+            systemInstruction = Contents.of(systemPrompt),
+            tools = listOf(tool(BankingToolSet(repository))),
+            samplerConfig = SamplerConfig(
+                topK = SAMPLER_TOP_K,
+                topP = SAMPLER_TOP_P,
+                temperature = SAMPLER_TEMPERATURE
+            ),
+            automaticToolCalling = true,
+            prefillPrefaceOnInit = true,
+            maxOutputToken = MAX_OUTPUT_TOKENS,
+            thinkingConfig = ThinkingConfig(enableThinking = false)
+        )
+    }
+
+    private suspend fun releaseConversationLocked() {
+        while (isGenerating) {
+            try {
+                conversation?.cancelProcess()
+            } catch (_: Exception) {
+                // Ignore if already cancelling
+            }
+            delay(50L)
+        }
+        val existing = conversation ?: return
+        conversation = null
+        try {
+            existing.close()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error closing conversation: ${e.message}")
         }
     }
 
@@ -240,21 +318,29 @@ class ChatViewModel @Inject constructor(
         messages.add(Message(text = query, isUser = true))
         inputText = ""
 
-        viewModelScope.launch {
-            val botMessageIndex = messages.size
-            messages.add(Message(text = "", isUser = false))
+        val botMessageIndex = messages.size
+        messages.add(Message(text = "*Analyzing your request...*", isUser = false))
+
+        conversationScope.launch {
+            val responseBuilder = StringBuilder()
+            val requestStartMs = SystemClock.elapsedRealtime()
+            var firstTokenMs = -1L
+            var chunkCount = 0
+            var lastUiUpdateTime = 0L
 
             try {
-                var fullResponse = ""
-                var lastUiUpdateTime = 0L
-                withContext(Dispatchers.IO) {
-                    currentConversation.sendMessageAsync(query).collect { token ->
-                        val cleanToken = token.toString()
-                        fullResponse += cleanToken
-                        val currentTime = System.currentTimeMillis()
-                        if (currentTime - lastUiUpdateTime >= 45L) {
+                currentConversation.sendMessageStream(query).collect { token ->
+                    val cleanToken = token.toString()
+                    if (cleanToken.isNotEmpty()) {
+                        if (firstTokenMs < 0L) {
+                            firstTokenMs = SystemClock.elapsedRealtime() - requestStartMs
+                        }
+                        chunkCount++
+                        responseBuilder.append(cleanToken)
+                        val currentTime = SystemClock.elapsedRealtime()
+                        if ((currentTime - lastUiUpdateTime) >= STREAM_UI_FLUSH_INTERVAL_MS) {
                             lastUiUpdateTime = currentTime
-                            val snapshot = fullResponse
+                            val snapshot = responseBuilder.toString()
                             withContext(Dispatchers.Main) {
                                 if (botMessageIndex < messages.size) {
                                     messages[botMessageIndex] = Message(text = snapshot, isUser = false)
@@ -263,16 +349,50 @@ class ChatViewModel @Inject constructor(
                         }
                     }
                 }
+
+                val finalText = responseBuilder.toString().trim()
+                val totalMs = (SystemClock.elapsedRealtime() - requestStartMs).coerceAtLeast(1L)
+                val chunksPerSec = (chunkCount * 1000.0) / totalMs
+                Log.i(
+                    TAG,
+                    "Response complete on ${engineManager.activeBackendLabel.value}: " +
+                        "TTFT=${firstTokenMs}ms, total=${totalMs}ms, chunks=$chunkCount (${"%.1f".format(chunksPerSec)} chunks/s), chars=${finalText.length}"
+                )
+
+                val displayText = if (finalText.isNotBlank()) {
+                    finalText
+                } else {
+                    Log.w(
+                        TAG,
+                        "Model returned empty response on ${engineManager.activeBackendLabel.value} after ${totalMs}ms (chunks=$chunkCount)"
+                    )
+                    "I didn't receive a response from the on-device model. Please try tapping **New Chat** or switching to **CPU (4 Threads)** in Model Manager."
+                }
+
                 withContext(Dispatchers.Main) {
                     if (botMessageIndex < messages.size) {
-                        messages[botMessageIndex] = Message(text = fullResponse, isUser = false)
+                        messages[botMessageIndex] = Message(text = displayText, isUser = false)
                     }
                 }
-                Log.d("ChatViewModel", "Full response length: ${fullResponse.length}")
-            } catch (e: Exception) {
-                Log.e("ChatViewModel", "Error sending message", e)
+            } catch (_: CancellationException) {
+                val partial = responseBuilder.toString()
                 withContext(Dispatchers.Main) {
-                    val errorMessage = "Error: ${e.localizedMessage ?: "Unknown error"}"
+                    if (botMessageIndex < messages.size) {
+                        messages[botMessageIndex] = Message(
+                            text = if (partial.isNotBlank()) "$partial\n\n*Response stopped.*" else "*Response stopped.*",
+                            isUser = false
+                        )
+                    }
+                }
+            } catch (e: Exception) {
+                Log.e(TAG, "Error sending message", e)
+                val partial = responseBuilder.toString()
+                withContext(Dispatchers.Main) {
+                    val errorMessage = if (partial.isNotBlank()) {
+                        "$partial\n\n*Generation interrupted.*"
+                    } else {
+                        "Error: ${e.localizedMessage ?: "Unknown error"}"
+                    }
                     if (botMessageIndex < messages.size) {
                         messages[botMessageIndex] = Message(text = errorMessage, isUser = false)
                     } else {
@@ -288,11 +408,26 @@ class ChatViewModel @Inject constructor(
     }
 
     override fun onCleared() {
-        super.onCleared()
-        try {
-            conversation?.close()
-        } catch (e: Exception) {
-            Log.e("ChatViewModel", "Error closing resources", e)
+        conversationScope.launch {
+            conversationMutex.withLock {
+                releaseConversationLocked()
+            }
+        }.invokeOnCompletion {
+            conversationScope.cancel()
         }
+    }
+
+    companion object {
+        private const val TAG = "ChatViewModel"
+        private const val STREAM_UI_FLUSH_INTERVAL_MS = 65L
+        private const val SAMPLER_TOP_K = 40
+        private const val SAMPLER_TOP_P = 0.95
+        private const val SAMPLER_TEMPERATURE = 0.4
+        private const val MAX_OUTPUT_TOKENS = 512
+
+        private const val WELCOME_MESSAGE =
+            "Welcome! I'm **Alex**, your Investec Private Banking assistant.\n\n" +
+                "I can help you review your **Private Bank**, **Savings & Deposit**, **Foreign Currency**, and **Card** accounts—from daily cash flow and spending trends to optimizing idle cash.\n\n" +
+                "Tap a suggested prompt below or ask me anything to get started."
     }
 }

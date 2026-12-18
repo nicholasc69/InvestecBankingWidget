@@ -10,7 +10,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -20,6 +19,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -31,12 +31,14 @@ import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AutoAwesome
 import androidx.compose.material.icons.filled.CloudDownload
 import androidx.compose.material.icons.filled.Memory
+import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -47,6 +49,7 @@ import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
@@ -90,11 +93,77 @@ import java.text.DecimalFormat
  */
 data class Message(val text: String, val isUser: Boolean, val isSystem: Boolean = false)
 
-private val QUICK_FINANCIAL_PROMPTS = listOf(
-    "Summarize all my account balances",
-    "Break down my recent spending",
-    "Show my largest recent expenses",
-    "Check my overall savings health"
+/** Thematic grouping for curated quick-action prompts shown in [ChatScreen]. */
+internal enum class PromptCategory(val title: String) {
+    PORTFOLIO("Portfolio & Accounts"),
+    CASH_FLOW("Spending & Cash Flow"),
+    ACCOUNT_TYPES("Investec Account Guide")
+}
+
+/**
+ * Preset user-facing banking prompt pairing a compact UI [label] with a rich [prompt] for Alex.
+ *
+ * @property label Short chip/button title suitable for compact and wide layouts.
+ * @property prompt Full natural-language request sent to the on-device LiteRT-LM assistant.
+ * @property category Grouping used in the dual-pane supporting context panel.
+ */
+internal data class FinancialPrompt(
+    val label: String,
+    val prompt: String,
+    val category: PromptCategory
+)
+
+internal val QUICK_FINANCIAL_PROMPTS = listOf(
+    FinancialPrompt(
+        label = "Portfolio Overview",
+        prompt = "Give me a clear summary of all my Investec accounts grouped by account type (Private Bank, Savings, Deposits, Foreign Currency, or Cards) with available balances.",
+        category = PromptCategory.PORTFOLIO
+    ),
+    FinancialPrompt(
+        label = "Optimize Idle Cash",
+        prompt = "Review my Private Bank transactional balance versus my savings accounts (like PrimeSaver or Money Market) and suggest if I have surplus cash that could earn better interest.",
+        category = PromptCategory.PORTFOLIO
+    ),
+    FinancialPrompt(
+        label = "Refresh & Check Balances",
+        prompt = "Sync my latest Investec banking data and highlight any notable balance changes across my accounts.",
+        category = PromptCategory.PORTFOLIO
+    ),
+    FinancialPrompt(
+        label = "Spending Breakdown",
+        prompt = "Analyze my recent transactions across all accounts, highlight my top spending categories and largest debits, and share two practical tips to optimize cash flow.",
+        category = PromptCategory.CASH_FLOW
+    ),
+    FinancialPrompt(
+        label = "Recurring & Subscriptions",
+        prompt = "Review my transaction history for recurring debit orders, subscriptions, or frequent merchants I should keep an eye on.",
+        category = PromptCategory.CASH_FLOW
+    ),
+    FinancialPrompt(
+        label = "Plan a Transfer",
+        prompt = "Help me plan a transfer from my Private Bank Account to savings by checking my available balance and recent outflows.",
+        category = PromptCategory.CASH_FLOW
+    ),
+    FinancialPrompt(
+        label = "Compare Investec Accounts",
+        prompt = "Explain the different types of Investec accounts available—Private Bank Account, PrimeSaver & Money Market, Notice & Fixed Deposits, Tax-Free Savings, Foreign Currency/Global Accounts, Credit Cards, Youth, and Business CCM—and when each is best used.",
+        category = PromptCategory.ACCOUNT_TYPES
+    ),
+    FinancialPrompt(
+        label = "Savings vs. Deposits",
+        prompt = "Compare Investec PrimeSaver, Money Market Call, Notice Deposits, Fixed Deposits, and Tax-Free Savings (TFSA) to help me understand liquidity versus yield.",
+        category = PromptCategory.ACCOUNT_TYPES
+    ),
+    FinancialPrompt(
+        label = "Offshore & FX Accounts",
+        prompt = "Explain how Investec Foreign Currency and Global Accounts (USD, GBP, EUR, AUD) work alongside a local ZAR Private Bank Account, and check if I currently hold any FX accounts.",
+        category = PromptCategory.ACCOUNT_TYPES
+    ),
+    FinancialPrompt(
+        label = "Personal vs. Business CCM",
+        prompt = "What is the difference between an Investec Private Bank personal account and a Business / Corporate Cash Manager (CCM) account?",
+        category = PromptCategory.ACCOUNT_TYPES
+    )
 )
 
 /**
@@ -109,17 +178,22 @@ fun ChatScreen(
     val selectedModelId by viewModel.selectedModelId.collectAsStateWithLifecycle()
     val downloadStates by viewModel.downloadStates.collectAsStateWithLifecycle()
     val accounts by viewModel.accounts.collectAsStateWithLifecycle()
+    val activeBackendLabel by viewModel.activeBackendLabel.collectAsStateWithLifecycle()
+    val backendPreference by viewModel.backendPreference.collectAsStateWithLifecycle()
     val activeModel = remember(selectedModelId) { ModelCatalog.getById(selectedModelId) }
 
     if (viewModel.showModelManager) {
         ModelManagerDialog(
             downloadStates = downloadStates,
             selectedModelId = selectedModelId,
+            backendPreference = backendPreference,
+            activeBackendLabel = activeBackendLabel,
             onDismiss = { viewModel.closeModelManager() },
             onDownloadModel = { model, customUrl -> viewModel.downloadModel(model, customUrl) },
             onCancelDownload = { modelId -> viewModel.cancelDownload(modelId) },
             onDeleteModel = { modelId -> viewModel.deleteModel(modelId) },
-            onSelectModel = { modelId -> viewModel.selectAndSwitchModel(modelId) }
+            onSelectModel = { modelId -> viewModel.selectAndSwitchModel(modelId) },
+            onSelectBackendPreference = { pref -> viewModel.selectBackendPreference(pref) }
         )
     }
 
@@ -129,9 +203,12 @@ fun ChatScreen(
         isInitializing = viewModel.isInitializing,
         isGenerating = viewModel.isGenerating,
         activeModel = activeModel,
+        activeBackendLabel = activeBackendLabel,
         accounts = accounts,
         onInputTextChanged = { viewModel.onInputTextChanged(it) },
         onSendMessage = { viewModel.sendMessage() },
+        onStopGeneration = { viewModel.stopGeneration() },
+        onResetConversation = { viewModel.resetConversation() },
         onSendQuickPrompt = { viewModel.sendQuickPrompt(it) },
         onOpenModelManager = { viewModel.openModelManager() },
         modifier = modifier
@@ -155,7 +232,10 @@ fun ChatWorkspaceContent(
     onSendQuickPrompt: (String) -> Unit,
     onOpenModelManager: () -> Unit,
     modifier: Modifier = Modifier,
-    isGenerating: Boolean = false
+    isGenerating: Boolean = false,
+    activeBackendLabel: String = "GPU",
+    onStopGeneration: () -> Unit = {},
+    onResetConversation: () -> Unit = {}
 ) {
     val isBusy = isInitializing || isGenerating
     val foldableState = currentFoldableWindowState()
@@ -163,8 +243,8 @@ fun ChatWorkspaceContent(
     val keyboardController = LocalSoftwareKeyboardController.current
     val focusManager = LocalFocusManager.current
 
-    val visibleMessages = remember(messages, messages.size) {
-        messages.filter { it.text.isNotBlank() }
+    val visibleMessages by remember(messages) {
+        derivedStateOf { messages.filter { it.text.isNotBlank() } }
     }
 
     LaunchedEffect(visibleMessages.size) {
@@ -219,6 +299,17 @@ fun ChatWorkspaceContent(
                     }
                 },
                 actions = {
+                    IconButton(
+                        onClick = onResetConversation,
+                        enabled = !isInitializing,
+                        modifier = Modifier.testTag("chat_new_session_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "New Chat",
+                            tint = accentOnContainer
+                        )
+                    }
                     Surface(
                         onClick = onOpenModelManager,
                         modifier = Modifier
@@ -287,25 +378,30 @@ fun ChatWorkspaceContent(
                             ) {
                                 LazyRow(
                                     horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("tabletop_quick_prompts_row")
                                 ) {
-                                    items(QUICK_FINANCIAL_PROMPTS) { prompt ->
+                                    itemsIndexed(QUICK_FINANCIAL_PROMPTS) { idx, item ->
                                         QuickPromptChip(
-                                            prompt = prompt,
+                                            label = item.label,
                                             enabled = !isBusy,
-                                            onClick = { onSendQuickPrompt(prompt) }
+                                            onClick = { onSendQuickPrompt(item.prompt) },
+                                            modifier = Modifier.testTag("tabletop_quick_prompt_$idx")
                                         )
                                     }
                                 }
                                 ChatComposerBar(
                                     inputText = inputText,
-                                    isInitializing = isBusy,
+                                    isInitializing = isInitializing,
+                                    isGenerating = isGenerating,
                                     onInputTextChanged = onInputTextChanged,
                                     onSend = {
                                         onSendMessage()
                                         keyboardController?.hide()
                                         focusManager.clearFocus()
-                                    }
+                                    },
+                                    onStop = onStopGeneration
                                 )
                             }
                         }
@@ -335,13 +431,15 @@ fun ChatWorkspaceContent(
                                 )
                                 ChatComposerBar(
                                     inputText = inputText,
-                                    isInitializing = isBusy,
+                                    isInitializing = isInitializing,
+                                    isGenerating = isGenerating,
                                     onInputTextChanged = onInputTextChanged,
                                     onSend = {
                                         onSendMessage()
                                         keyboardController?.hide()
                                         focusManager.clearFocus()
-                                    }
+                                    },
+                                    onStop = onStopGeneration
                                 )
                             }
                         },
@@ -349,6 +447,7 @@ fun ChatWorkspaceContent(
                             ChatContextSupportingPane(
                                 accounts = accounts,
                                 activeModel = activeModel,
+                                activeBackendLabel = activeBackendLabel,
                                 isInitializing = isBusy,
                                 onSelectPrompt = onSendQuickPrompt,
                                 onOpenModelManager = onOpenModelManager,
@@ -375,15 +474,33 @@ fun ChatWorkspaceContent(
                             maxBubbleWidth = 310.dp,
                             modifier = Modifier.weight(1f)
                         )
+                        LazyRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 6.dp)
+                                .testTag("cover_quick_prompts_row")
+                        ) {
+                            itemsIndexed(QUICK_FINANCIAL_PROMPTS) { idx, item ->
+                                QuickPromptChip(
+                                    label = item.label,
+                                    enabled = !isBusy,
+                                    onClick = { onSendQuickPrompt(item.prompt) },
+                                    modifier = Modifier.testTag("cover_quick_prompt_$idx")
+                                )
+                            }
+                        }
                         ChatComposerBar(
                             inputText = inputText,
-                            isInitializing = isBusy,
+                            isInitializing = isInitializing,
+                            isGenerating = isGenerating,
                             onInputTextChanged = onInputTextChanged,
                             onSend = {
                                 onSendMessage()
                                 keyboardController?.hide()
                                 focusManager.clearFocus()
-                            }
+                            },
+                            onStop = onStopGeneration
                         )
                     }
                 }
@@ -416,12 +533,16 @@ private fun ChatMessagesStream(
 private fun ChatComposerBar(
     inputText: String,
     isInitializing: Boolean,
+    isGenerating: Boolean,
     onInputTextChanged: (String) -> Unit,
-    onSend: () -> Unit
+    onSend: () -> Unit,
+    onStop: () -> Unit
 ) {
     val textPrimary = Color(0xFF1A1C1E)
     val accentContainer = Color(0xFFD6E3FF)
     val accentOnContainer = Color(0xFF001B3E)
+    val stopContainer = Color(0xFFFFDAD6)
+    val stopOnContainer = Color(0xFF410002)
 
     Row(
         modifier = Modifier
@@ -437,13 +558,13 @@ private fun ChatComposerBar(
                 .testTag("chat_input_field"),
             placeholder = {
                 Text(
-                    text = "Ask Alex about your accounts...",
+                    text = if (isGenerating) "Alex is responding..." else "Ask Alex about your accounts...",
                     color = textPrimary,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
             },
-            enabled = !isInitializing,
+            enabled = !isInitializing && !isGenerating,
             shape = RoundedCornerShape(24.dp),
             keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
             keyboardActions = KeyboardActions(onSend = { onSend() }),
@@ -455,22 +576,41 @@ private fun ChatComposerBar(
                 focusedTextColor = Color.Black
             )
         )
-        Button(
-            onClick = onSend,
-            modifier = Modifier
-                .padding(start = 8.dp)
-                .testTag("chat_send_button"),
-            enabled = !isInitializing && inputText.isNotBlank(),
-            colors = ButtonDefaults.buttonColors(
-                containerColor = accentContainer,
-                contentColor = accentOnContainer
-            ),
-            border = BorderStroke(
-                width = 1.dp,
-                color = accentOnContainer
-            )
-        ) {
-            Text("Send", fontWeight = FontWeight.Bold, color = textPrimary)
+        if (isGenerating) {
+            Button(
+                onClick = onStop,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .testTag("chat_stop_button"),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = stopContainer,
+                    contentColor = stopOnContainer
+                ),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = stopOnContainer
+                )
+            ) {
+                Text("Stop", fontWeight = FontWeight.Bold, color = stopOnContainer)
+            }
+        } else {
+            Button(
+                onClick = onSend,
+                modifier = Modifier
+                    .padding(start = 8.dp)
+                    .testTag("chat_send_button"),
+                enabled = !isInitializing && inputText.isNotBlank(),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = accentContainer,
+                    contentColor = accentOnContainer
+                ),
+                border = BorderStroke(
+                    width = 1.dp,
+                    color = accentOnContainer
+                )
+            ) {
+                Text("Send", fontWeight = FontWeight.Bold, color = textPrimary)
+            }
         }
     }
 }
@@ -479,6 +619,7 @@ private fun ChatComposerBar(
 private fun ChatContextSupportingPane(
     accounts: List<BankAccountEntity>,
     activeModel: ModelInfo,
+    activeBackendLabel: String,
     isInitializing: Boolean,
     onSelectPrompt: (String) -> Unit,
     onOpenModelManager: () -> Unit,
@@ -523,24 +664,38 @@ private fun ChatContextSupportingPane(
                     )
                 }
 
-                QUICK_FINANCIAL_PROMPTS.forEachIndexed { idx, prompt ->
-                    Surface(
-                        onClick = { onSelectPrompt(prompt) },
-                        enabled = !isInitializing,
-                        shape = RoundedCornerShape(12.dp),
-                        color = Color(0xFFF1F3F9),
-                        border = BorderStroke(1.dp, Color(0xFFE1E2E9)),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("quick_prompt_$idx")
-                    ) {
+                var globalIndex = 0
+                PromptCategory.entries.forEach { category ->
+                    val categoryPrompts = QUICK_FINANCIAL_PROMPTS.filter { it.category == category }
+                    if (categoryPrompts.isNotEmpty()) {
                         Text(
-                            text = prompt,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = textPrimary,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                            text = category.title,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = textSecondary,
+                            modifier = Modifier.padding(top = 4.dp)
                         )
+                        categoryPrompts.forEach { item ->
+                            val tagIndex = globalIndex++
+                            Surface(
+                                onClick = { onSelectPrompt(item.prompt) },
+                                enabled = !isInitializing,
+                                shape = RoundedCornerShape(12.dp),
+                                color = Color(0xFFF1F3F9),
+                                border = BorderStroke(1.dp, Color(0xFFE1E2E9)),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("quick_prompt_$tagIndex")
+                            ) {
+                                Text(
+                                    text = item.label,
+                                    fontSize = 12.sp,
+                                    fontWeight = FontWeight.Medium,
+                                    color = textPrimary,
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 9.dp)
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -589,7 +744,7 @@ private fun ChatContextSupportingPane(
                                 .background(Color(0xFFF3F4F9))
                                 .clickable(enabled = !isInitializing) {
                                     onSelectPrompt(
-                                        "Analyze recent activity and balance on my ${acc.accountName} account."
+                                        "Analyze the balance, liquidity, and recent activity on my ${acc.accountName} (${acc.productName}) account."
                                     )
                                 }
                                 .padding(horizontal = 12.dp, vertical = 8.dp),
@@ -662,7 +817,7 @@ private fun ChatContextSupportingPane(
                             overflow = TextOverflow.Ellipsis
                         )
                         Text(
-                            text = "${activeModel.parameterCount} • On-device LiteRT",
+                            text = "${activeModel.parameterCount} • $activeBackendLabel LiteRT",
                             fontSize = 10.sp,
                             color = textSecondary,
                             maxLines = 1,
@@ -691,19 +846,21 @@ private fun ChatContextSupportingPane(
 
 @Composable
 private fun QuickPromptChip(
-    prompt: String,
+    label: String,
     enabled: Boolean,
-    onClick: () -> Unit
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Surface(
         onClick = onClick,
         enabled = enabled,
+        modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         color = Color(0xFFFDFBFF),
         border = BorderStroke(1.dp, Color(0xFFC4C6D0))
     ) {
         Text(
-            text = prompt,
+            text = label,
             fontSize = 12.sp,
             fontWeight = FontWeight.SemiBold,
             color = Color(0xFF001B3E),
@@ -715,7 +872,7 @@ private fun QuickPromptChip(
 
 /**
  * Lightweight inline Markdown parser converting `**bold**`, `*italic*`, `_italic_`, and leading
- * `* ` bullets into a styled [AnnotatedString] for chat bubbles.
+ * `* ` / `- ` bullets into a styled [AnnotatedString] for chat bubbles.
  */
 fun parseMarkdown(text: String): AnnotatedString {
     return buildAnnotatedString {
@@ -734,6 +891,10 @@ fun parseMarkdown(text: String): AnnotatedString {
                         append("**")
                         i += 2
                     }
+                }
+                text.startsWith("-", i) && (i == 0 || text[i - 1] == '\n') && (i + 1 < len) && text[i + 1] == ' ' -> {
+                    append("•")
+                    i += 1
                 }
                 text.startsWith("*", i) -> {
                     val isBullet = (i == 0 || text[i - 1] == '\n') && i + 1 < len && text[i + 1] == ' '
@@ -809,8 +970,9 @@ fun ChatBubble(
             color = color,
             tonalElevation = if (message.isSystem) 0.dp else 2.dp
         ) {
+            val formattedText = remember(message.text) { parseMarkdown(message.text) }
             Text(
-                text = parseMarkdown(message.text),
+                text = formattedText,
                 modifier = Modifier.padding(12.dp),
                 style = if (message.isSystem) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium,
                 color = textColor

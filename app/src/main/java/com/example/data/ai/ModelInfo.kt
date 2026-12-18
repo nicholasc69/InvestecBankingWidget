@@ -72,3 +72,27 @@ sealed class DownloadState {
     /** Download failed or was rejected with a user-facing diagnostic [message]. */
     data class Error(val message: String) : DownloadState()
 }
+
+/**
+ * User-selectable hardware acceleration mode for the on-device LiteRT-LM engine.
+ *
+ * @property storageKey Stable string persisted in local preferences.
+ * @property label Human-readable label displayed in the Model Manager dialog.
+ */
+enum class InferenceBackendPreference(
+    val storageKey: String,
+    val label: String
+) {
+    /** Attempts GPU acceleration first and falls back automatically to 4-thread CPU if unavailable. */
+    GPU_AUTO("gpu_auto", "GPU (Auto)"),
+
+    /** Forces CPU execution capped at performance-core thread count. */
+    CPU_ONLY("cpu_only", "CPU (4 Threads)");
+
+    companion object {
+        /** Resolves an [InferenceBackendPreference] from [key], defaulting to [GPU_AUTO]. */
+        fun fromKey(key: String?): InferenceBackendPreference {
+            return entries.find { it.storageKey == key } ?: GPU_AUTO
+        }
+    }
+}

@@ -6,10 +6,17 @@ plugins {
 }
 
 kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+        allWarningsAsErrors.set(true)
+    }
+
     android {
         namespace = "com.example.shared"
         compileSdk = 37
         minSdk = 26
+
+        withHostTest {}
 
         compilerOptions {
             jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)

@@ -73,7 +73,8 @@ android {
                     "--add-opens=java.base/java.io=ALL-UNNAMED",
                     "--add-opens=java.base/java.lang=ALL-UNNAMED",
                     "--add-opens=java.base/java.util=ALL-UNNAMED",
-                    "--enable-native-access=ALL-UNNAMED"
+                    "--enable-native-access=ALL-UNNAMED",
+                    "--sun-misc-unsafe-memory-access=allow"
                 )
             }
         }
@@ -86,6 +87,7 @@ dependencies {
     implementation(libs.androidx.wear.compose.material3)
     implementation(libs.androidx.wear.compose.foundation)
     implementation(libs.androidx.wear.compose.navigation3)
+    implementation(libs.androidx.wear.compose.ui.tooling)
     implementation(libs.androidx.navigation3.runtime)
     implementation(libs.androidx.navigation3.ui)
     implementation(libs.androidx.glance.wear)
@@ -116,7 +118,6 @@ dependencies {
     implementation(libs.kotlinx.serialization.json)
     implementation(libs.play.services.wearable)
 
-    debugImplementation(libs.androidx.wear.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.tooling)
 
     testImplementation(libs.junit)
