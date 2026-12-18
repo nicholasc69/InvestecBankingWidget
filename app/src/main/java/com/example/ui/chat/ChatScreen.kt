@@ -1,8 +1,12 @@
 package com.example.ui.chat
 
+import android.content.ClipData
+import android.content.ClipDescription
+import android.os.PersistableBundle
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,7 +22,6 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
 import androidx.compose.foundation.lazy.LazyRow
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
@@ -29,7 +32,9 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.AccountBalance
 import androidx.compose.material.icons.filled.AutoAwesome
+import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.CloudDownload
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.Memory
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Button
@@ -51,7 +56,10 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -60,9 +68,14 @@ import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.ClipEntry
+import androidx.compose.ui.platform.LocalClipboard
 import androidx.compose.ui.platform.LocalFocusManager
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalSoftwareKeyboardController
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
@@ -82,6 +95,8 @@ import com.example.ui.adaptive.HingeAwareTwoPane
 import com.example.ui.adaptive.TabletopSplitLayout
 import com.example.ui.adaptive.currentFoldableWindowState
 import com.example.ui.dashboard.getCurrencySymbol
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import java.text.DecimalFormat
 
 /**
@@ -235,7 +250,8 @@ fun ChatWorkspaceContent(
     isGenerating: Boolean = false,
     activeBackendLabel: String = "GPU",
     onStopGeneration: () -> Unit = {},
-    onResetConversation: () -> Unit = {}
+    onResetConversation: () -> Unit = {},
+    onMessageCopied: (String) -> Unit = {}
 ) {
     val isBusy = isInitializing || isGenerating
     val foldableState = currentFoldableWindowState()
@@ -366,6 +382,7 @@ fun ChatWorkspaceContent(
                                 messages = visibleMessages,
                                 listState = listState,
                                 maxBubbleWidth = 520.dp,
+                                onMessageCopied = onMessageCopied,
                                 modifier = Modifier.fillMaxSize()
                             )
                         },
@@ -427,6 +444,7 @@ fun ChatWorkspaceContent(
                                     messages = visibleMessages,
                                     listState = listState,
                                     maxBubbleWidth = 520.dp,
+                                    onMessageCopied = onMessageCopied,
                                     modifier = Modifier.weight(1f)
                                 )
                                 ChatComposerBar(
@@ -472,6 +490,7 @@ fun ChatWorkspaceContent(
                             messages = visibleMessages,
                             listState = listState,
                             maxBubbleWidth = 310.dp,
+                            onMessageCopied = onMessageCopied,
                             modifier = Modifier.weight(1f)
                         )
                         LazyRow(
@@ -514,16 +533,19 @@ private fun ChatMessagesStream(
     messages: List<Message>,
     listState: LazyListState,
     maxBubbleWidth: Dp,
+    onMessageCopied: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     LazyColumn(
         modifier = modifier.verticalScrollbar(listState),
         state = listState
     ) {
-        items(messages) { message ->
+        itemsIndexed(messages) { index, message ->
             ChatBubble(
                 message = message,
-                maxBubbleWidth = maxBubbleWidth
+                maxBubbleWidth = maxBubbleWidth,
+                index = index,
+                onMessageCopied = onMessageCopied
             )
         }
     }
@@ -935,11 +957,17 @@ fun parseMarkdown(text: String): AnnotatedString {
     }
 }
 
-/** Renders a single user, assistant, or system [Message] bubble with parsed Markdown styling. */
+/**
+ * Renders a single user, assistant, or system [Message] bubble with parsed Markdown styling.
+ * Non-system bubbles support copying their plain-text content via an inline copy action or
+ * long-pressing the bubble, marking clipboard entries as sensitive for financial privacy.
+ */
 @Composable
 fun ChatBubble(
     message: Message,
-    maxBubbleWidth: Dp = 480.dp
+    maxBubbleWidth: Dp = 480.dp,
+    index: Int = 0,
+    onMessageCopied: (String) -> Unit = {}
 ) {
     val alignment = when {
         message.isSystem -> Alignment.Center
@@ -958,6 +986,34 @@ fun ChatBubble(
         else -> MaterialTheme.colorScheme.onSurface
     }
 
+    val clipboard = LocalClipboard.current
+    val hapticFeedback = LocalHapticFeedback.current
+    val coroutineScope = rememberCoroutineScope()
+    val formattedText = remember(message.text) { parseMarkdown(message.text) }
+    var isCopied by remember(message.text) { mutableStateOf(false) }
+
+    LaunchedEffect(isCopied) {
+        if (isCopied) {
+            delay(1800)
+            isCopied = false
+        }
+    }
+
+    val copyMessage = {
+        val plainText = formattedText.text
+        val clipData = ClipData.newPlainText("Investec chat message", plainText).apply {
+            description.extras = PersistableBundle().apply {
+                putBoolean(ClipDescription.EXTRA_IS_SENSITIVE, true)
+            }
+        }
+        coroutineScope.launch {
+            clipboard.setClipEntry(ClipEntry(clipData))
+        }
+        hapticFeedback.performHapticFeedback(HapticFeedbackType.LongPress)
+        isCopied = true
+        onMessageCopied(plainText)
+    }
+
     Box(
         modifier = Modifier
             .fillMaxWidth()
@@ -965,18 +1021,76 @@ fun ChatBubble(
         contentAlignment = alignment
     ) {
         Surface(
-            modifier = Modifier.widthIn(max = if (message.isSystem) 560.dp else maxBubbleWidth),
+            modifier = Modifier
+                .widthIn(max = if (message.isSystem) 560.dp else maxBubbleWidth)
+                .clip(MaterialTheme.shapes.medium)
+                .then(
+                    if (!message.isSystem) {
+                        Modifier
+                            .testTag("chat_bubble_$index")
+                            .combinedClickable(
+                                onClick = {},
+                                onLongClick = copyMessage,
+                                onLongClickLabel = "Copy message"
+                            )
+                    } else {
+                        Modifier
+                    }
+                ),
             shape = MaterialTheme.shapes.medium,
             color = color,
             tonalElevation = if (message.isSystem) 0.dp else 2.dp
         ) {
-            val formattedText = remember(message.text) { parseMarkdown(message.text) }
-            Text(
-                text = formattedText,
-                modifier = Modifier.padding(12.dp),
-                style = if (message.isSystem) MaterialTheme.typography.labelMedium else MaterialTheme.typography.bodyMedium,
-                color = textColor
-            )
+            if (message.isSystem) {
+                Text(
+                    text = formattedText,
+                    modifier = Modifier.padding(12.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    color = textColor
+                )
+            } else {
+                Column(
+                    modifier = Modifier.padding(start = 12.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)
+                ) {
+                    Text(
+                        text = formattedText,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = textColor
+                    )
+                    Row(
+                        modifier = Modifier
+                            .align(Alignment.End)
+                            .padding(top = 4.dp)
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable(
+                                role = Role.Button,
+                                onClickLabel = "Copy message",
+                                onClick = copyMessage
+                            )
+                            .padding(horizontal = 6.dp, vertical = 3.dp)
+                            .testTag("chat_copy_button_$index"),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        val actionTint = if (isCopied) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            textColor.copy(alpha = 0.72f)
+                        }
+                        Icon(
+                            imageVector = if (isCopied) Icons.Default.Check else Icons.Default.ContentCopy,
+                            contentDescription = if (isCopied) "Copied" else "Copy message",
+                            tint = actionTint,
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Text(
+                            text = if (isCopied) "Copied" else "Copy",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = actionTint
+                        )
+                    }
+                }
+            }
         }
     }
 }

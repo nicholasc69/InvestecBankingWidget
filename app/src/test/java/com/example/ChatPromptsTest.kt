@@ -1,13 +1,19 @@
 package com.example
 
+import android.content.ClipDescription
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.v2.createComposeRule
+import androidx.compose.ui.test.longClick
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTouchInput
+import androidx.test.core.app.ApplicationProvider
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import com.example.data.ai.InferenceBackendPreference
@@ -281,5 +287,94 @@ class ChatPromptsTest {
         composeTestRule.waitForIdle()
 
         composeTestRule.onNodeWithText("Your Private Bank balance is R 125,400.00.").assertIsDisplayed()
+    }
+
+    @Test
+    @Config(qualifiers = "w450dp-h710dp-xxhdpi")
+    fun chatBubble_copyButtonCopiesPlainTextWithSensitiveFlagAndExcludesSystemBanners() {
+        val copiedMessages = mutableListOf<String>()
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                CompositionLocalProvider(LocalFoldableWindowState provides coverState) {
+                    ChatWorkspaceContent(
+                        messages = listOf(
+                            Message("Switched model to Gemma 4", isUser = false, isSystem = true),
+                            Message("Check my **Private Bank** balance", isUser = true),
+                            Message("Balance: **R 125,400.00**\n- Available today", isUser = false)
+                        ),
+                        inputText = "",
+                        isInitializing = false,
+                        activeModel = ModelCatalog.GEMMA_4_E2B,
+                        accounts = sampleAccounts,
+                        onInputTextChanged = {},
+                        onSendMessage = {},
+                        onSendQuickPrompt = {},
+                        onOpenModelManager = {},
+                        onMessageCopied = { copiedMessages += it }
+                    )
+                }
+            }
+        }
+
+        // System banner (index 0) does not render a copy action
+        composeTestRule.onNodeWithTag("chat_copy_button_0").assertDoesNotExist()
+
+        // Tap copy button on assistant bubble (index 2)
+        composeTestRule.onNodeWithTag("chat_copy_button_2").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        val expectedAssistantPlain = "Balance: R 125,400.00\n• Available today"
+        assertEquals(expectedAssistantPlain, copiedMessages.last())
+        val clip = clipboardManager.primaryClip
+        assertEquals(expectedAssistantPlain, clip?.getItemAt(0)?.text?.toString())
+        assertTrue(clip?.description?.extras?.getBoolean(ClipDescription.EXTRA_IS_SENSITIVE) == true)
+        composeTestRule.onNodeWithText("Copied").assertIsDisplayed()
+
+        // Tap copy button on user bubble (index 1)
+        composeTestRule.onNodeWithTag("chat_copy_button_1").assertIsDisplayed().performClick()
+        composeTestRule.waitForIdle()
+
+        val expectedUserPlain = "Check my Private Bank balance"
+        assertEquals(expectedUserPlain, copiedMessages.last())
+        assertEquals(expectedUserPlain, clipboardManager.primaryClip?.getItemAt(0)?.text?.toString())
+    }
+
+    @Test
+    @Config(qualifiers = "w450dp-h710dp-xxhdpi")
+    fun chatBubble_longPressCopiesPlainTextToClipboard() {
+        var copiedText: String? = null
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        val clipboardManager = context.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+
+        composeTestRule.setContent {
+            MyApplicationTheme {
+                CompositionLocalProvider(LocalFoldableWindowState provides coverState) {
+                    ChatWorkspaceContent(
+                        messages = listOf(
+                            Message("Your *PrimeSaver* yield is **8.25%**.", isUser = false)
+                        ),
+                        inputText = "",
+                        isInitializing = false,
+                        activeModel = ModelCatalog.GEMMA_4_E2B,
+                        accounts = sampleAccounts,
+                        onInputTextChanged = {},
+                        onSendMessage = {},
+                        onSendQuickPrompt = {},
+                        onOpenModelManager = {},
+                        onMessageCopied = { copiedText = it }
+                    )
+                }
+            }
+        }
+
+        composeTestRule.onNodeWithTag("chat_bubble_0").performTouchInput { longClick() }
+        composeTestRule.waitForIdle()
+
+        val expected = "Your PrimeSaver yield is 8.25%."
+        assertEquals(expected, copiedText)
+        assertEquals(expected, clipboardManager.primaryClip?.getItemAt(0)?.text?.toString())
     }
 }
