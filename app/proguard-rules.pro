@@ -1,26 +1,18 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
-#
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
-
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
-
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
-
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
-
 # AGP 9.x repackages classes into the unnamed package by default.
 # This can cause ClassNotFoundException for the Application class.
 -dontrepackage
 -keep class com.example.BankingApp { *; }
+
+# Keep Glance ActionCallback zero-arg constructors for reflection instantiation
+-keep class * implements androidx.glance.appwidget.action.ActionCallback {
+    public <init>();
+}
+
+# Keep LiteRT-LM ToolSet implementations and @Tool methods invoked reflectively
+-keep class * implements com.google.ai.edge.litertlm.ToolSet {
+    *;
+}
+-keepattributes RuntimeVisibleAnnotations,AnnotationDefault,Signature
+
+# Keep Hilt EntryPoints referenced by Glance widget
+-keep class com.example.receiver.BankWidgetEntryPoint { *; }

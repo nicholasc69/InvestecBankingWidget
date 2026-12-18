@@ -8,6 +8,10 @@ import com.google.android.gms.wearable.WearableListenerService
 import dagger.hilt.android.AndroidEntryPoint
 import javax.inject.Inject
 
+/**
+ * [WearableListenerService] running on the handheld device that listens for on-demand settings
+ * sync requests from a paired Wear OS watch and pushes encrypted configuration via [WearSettingsSyncHelper].
+ */
 @AndroidEntryPoint
 class PhoneSettingsListenerService : WearableListenerService() {
 

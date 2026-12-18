@@ -1,6 +1,6 @@
 # Zebra Alex - Investec Private Banking AI Assistant & Multiplatform Suite
 
-An offline-first Kotlin Multiplatform (KMP) application suite for Investec Private Banking, supporting **Android**, **Wear OS (App & Watch Tile)**, and **iOS (SwiftUI)**. It integrates secure local database caching, biometric security, interactive financial analytics, a Jetpack Glance home screen widget, Wear OS smartwatch tiles, and an on-device AI assistant ("Alex") powered by Google LiteRT (formerly TensorFlow Lite) using Gemma.
+An offline-first Kotlin Multiplatform (KMP) application suite for Investec Private Banking, supporting **Android (including foldable devices)** and **Wear OS (App & Glance Wear Widget)**. It combines secure local Room caching, AndroidKeyStore AES-256-GCM credential encryption, biometric widget auto-locking, interactive financial analytics, adaptive foldable layouts, a responsive Jetpack Glance home screen widget, a Glance Wear smartwatch widget, and an on-device AI assistant ("Alex") powered by Google LiteRT-LM using Gemma 4.
 
 <p align="center">
   <img src="./images/image1.jpg" width="32%">
@@ -8,7 +8,7 @@ An offline-first Kotlin Multiplatform (KMP) application suite for Investec Priva
   <img src="./images/image3.jpg" width="32%">
 </p>
 <p>
-<img src="./images/image4.jpg" width="32%">
+  <img src="./images/image4.jpg" width="32%">
 </p>
 
 ---
@@ -16,117 +16,127 @@ An offline-first Kotlin Multiplatform (KMP) application suite for Investec Priva
 ## 🚀 Key Features
 
 - **📊 Financial Insights & Analytics Visualizations**:
-  - Interactive financial analytics dashboard ([AnalyticsScreen.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/analytics/AnalyticsScreen.kt)) featuring custom Jetpack Compose Canvas charts:
+  - Interactive financial analytics dashboard ([AnalyticsScreen.kt](app/src/main/java/com/example/ui/analytics/AnalyticsScreen.kt)) featuring custom Jetpack Compose Canvas charts:
     - **Asset Allocation Donut Chart**: Account liquidity distribution with real-time percentages and legend breakdown.
     - **Income vs. Expense Cash Flow Bar Chart**: Grouped bar comparison of total inflows (Credits) vs. outflows (Debits) with savings rate metrics.
     - **Spending Category Breakdown**: Visual progress bars categorizing expenses into *Retail & Groceries*, *Food & Dining*, *Bills & Utilities*, *Transfers*, and *Income & Deposits*.
     - **Daily Cash Stream Trend Chart**: Smooth Bezier area chart tracking net cash stream fluctuations over time.
     - **Top Merchant Outflow Rankings**: Ranked expense breakdown by merchant frequency and volume.
-    - **Account Selector Filter**: Easily toggle analytics between *All Accounts* or individual linked accounts.
-- **🌐 Kotlin Multiplatform (KMP) Architecture**:
-  - Centralized shared data layer (`shared/`) providing unified Room DB caching, API client, models, cross-platform timestamp resolution (`getCurrentTimeMillis()`), and repositories for Android, Wear OS, and iOS targets.
-  - Fully compatible with Android Gradle Plugin (AGP) 9.0+ built-in Kotlin compilation with strict zero-warning enforcement (`allWarningsAsErrors = true`).
-- **⌚ Wear OS Smartwatch App & Watch Tile**:
-  - Native Wear OS UI built with Wear Compose featuring account balance viewing, transaction history, and custom connection settings.
-  - Quick-glance Wear OS Watch Tile ([BankTileService.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/tile/BankTileService.kt)).
-  - Automated background credential sync from handheld Android app via Google Wearable DataLayer ([WearSettingsSyncHelper.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt)).
-- **🍎 Native iOS Application**:
-  - Built with SwiftUI in `iosApp/` consuming the KMP shared framework for consistent financial data, caching, and custom dark UI styling across platforms.
-- **🏦 Investec OpenAPI Integration**: 
-  - Retrieves accounts, real-time balances, transaction postings, and credit cards.
-  - Supports transferring funds and paying configured beneficiaries.
-- **📴 Offline-First Room Caching**: 
-  - Automatically caches accounts and transactions using Room to keep all apps, widgets, and tiles functional offline.
-- **📱 Jetpack Glance Home Screen Widget**:
-  - Android home screen widget displaying primary account details, available balance, sync status, and color-coded transaction history.
-- **🔒 Biometric Security & Widget Auto-Locking**:
-  - Access to sensitive financial info is protected using the Android Biometric prompt.
-  - Automatically locks the home screen widget 5 seconds after exiting the app or when the screen turns off (via Android `AlarmManager`) to prevent unauthorized viewing.
+    - **Account Selector Filter**: Toggle analytics between *All Accounts* or individual linked accounts.
+- **📱 Adaptive Foldable & Large-Screen UI (Galaxy Z Fold 8 Optimized)**:
+  - Unified adaptive window and hinge posture detection ([FoldableWindowState.kt](app/src/main/java/com/example/ui/adaptive/FoldableWindowState.kt)) tailoring layouts across **Cover Screen (`COMPACT_COVER`)**, **Main Inner Screen (`MEDIUM_UNFOLDED` / `EXPANDED_UNFOLDED`)**, **Book Mode**, and **Samsung Flex / Tabletop Mode**.
+  - Automatic navigation adaptation via Material 3 `NavigationSuiteScaffold` (bottom `NavigationBar` on compact cover screens, `NavigationRail` on unfolded/hinged postures) and multi-pane Bento layouts.
+- **🧩 Responsive Jetpack Glance Home Screen Widget**:
+  - Android home screen widget ([BankWidgetProvider.kt](app/src/main/java/com/example/receiver/BankWidgetProvider.kt)) displaying primary account details, available balance, sync status, and color-coded transaction history.
+  - Adapts dynamically across `COVER_COMPACT`, `STANDARD_MEDIUM`, and `MAIN_EXPANDED` (2-column wide layout on unfolded inner displays).
+- **⌚ Wear OS Smartwatch App & Glance Wear Widget**:
+  - Native Wear OS UI built with **Wear Compose Material 3 Expressive** (`AppScaffold`, `ScreenScaffold`, `TransformingLazyColumn`, `EdgeButton`, `SwitchButton`, `RadioButton`, dynamic color theming, and `LocalAmbientModeManager`) and **Navigation 3** (`NavDisplay` + `SwipeDismissableSceneStrategy`).
+  - Quick-glance Wear OS Widget built with **Glance Wear & Remote Compose** ([BankWearWidget.kt](wear/src/main/java/com/example/wear/widget/BankWearWidget.kt)) adapting across `CONTAINER_TYPE_SMALL` and `CONTAINER_TYPE_LARGE` containers with one-tap balance refresh.
+  - Transient background credential sync from the handheld Android app via Google Play Services Wearable DataLayer ([WearSettingsSyncHelper.kt](shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt)), deleting synced DataItems immediately after Wear OS consumes them.
+- **🔒 Security Hardening & Biometric Widget Auto-Locking**:
+  - **Zero Hardcoded Secrets**: Sandbox credentials are injected at build time via `local.properties` or environment variables (`.env.example`) rather than committed in source code.
+  - **Hardware-Backed Credential Storage**: Custom AndroidKeyStore **AES-256-GCM** encrypted `SharedPreferences` wrapper ([SecurePreferences.kt](shared/src/androidMain/kotlin/com/example/data/repository/SecurePreferences.kt)) replacing the deprecated Jetpack `EncryptedSharedPreferences`.
+  - **Strict Transport & Backup Policies**: Cleartext HTTP disabled via `network_security_config.xml` (`cleartextTrafficPermitted="false"`) and `android:allowBackup="false"` enforced across `:app` and `:wear`.
+  - **Biometric Gate & Auto-Lock**: Access to sensitive financial data is gated by Android `BiometricPrompt`. [WidgetLockManager.kt](app/src/main/java/com/example/security/WidgetLockManager.kt) automatically re-locks the home screen widget 5 minutes after leaving the app (via `AlarmManager` + cancellable coroutine fallback) or immediately on screen-off via `WidgetSecurityService` / `WidgetLockReceiver`.
 - **🤖 On-Device AI Financial Assistant ("Alex")**:
-  - Powered by **Google LiteRT-LM** running local model (`gemma-4-E2B-it.litertlm` on device CPU, optimized with 4 threads).
-  - Equipped with a `BankingToolSet` allowing you to query accounts, transaction history, and check balances using natural language in a secure, privacy-preserving chat interface.
+  - Powered by **Google LiteRT-LM** running local Gemma 4 models (`gemma-4-E2B-it.litertlm` or `gemma-4-E4B-it.litertlm`) on-device CPU, pre-warmed asynchronously with dynamic thread scaling (4–8 threads based on available cores) via [LiteRtEngineManager.kt](app/src/main/java/com/example/data/ai/LiteRtEngineManager.kt).
+  - Equipped with profile-scoped [BankingToolSet.kt](app/src/main/java/com/example/data/ai/BankingToolSet.kt) tools to query accounts, balances, and recent transactions in natural language.
+  - In-app [ModelDownloadManager.kt](app/src/main/java/com/example/data/ai/ModelDownloadManager.kt) restricts downloads to HTTPS on trusted hosts (`huggingface.co`, `storage.googleapis.com`) and restricts `/data/local/tmp/` ADB sideloading to debug builds only.
+- **🌐 Kotlin Multiplatform (KMP) Shared Core & Investec OpenAPI**:
+  - Centralized `shared/` KMP Android library providing unified Ktor 3 + OkHttp 5 API client, Room database caching, cross-platform utilities, and repository logic for both `:app` and `:wear`.
+  - Supports Investec OpenAPI accounts, balances, 3-month transaction history, cards, beneficiary payments, and inter-account transfers.
+  - Built with **AGP 9.5+**, **Kotlin 2.4+**, **Java 25**, **Hilt DI**, strict zero-warning compilation (`allWarningsAsErrors = true`), and full KDoc documentation.
 
 ---
 
 ## 🛠️ Project Structure
 
-The codebase is organized into key modules:
+The codebase is organized into three Gradle modules:
 
-- **`shared/`**: KMP Shared Core Module
-  - [InvestecApiClient.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/commonMain/kotlin/com/example/data/api/InvestecApiClient.kt) - Ktor/Retrofit API client configuration and service definitions for the Investec OpenAPI.
-  - [BankDatabase.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/commonMain/kotlin/com/example/data/local/BankDatabase.kt) - Multiplatform Room Database configuration & DAOs.
-  - [BankRepository.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/commonMain/kotlin/com/example/data/repository/BankRepository.kt) - Data synchronization, real-time timestamping, database updates, credential accessors, and payments.
-  - [PlatformUtils.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/commonMain/kotlin/com/example/data/repository/PlatformUtils.kt) - Cross-platform expectation declarations (sync date ranges, `getCurrentTimeMillis()`).
-  - [WearSettingsSyncHelper.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt) - Syncs settings & credentials with Wear OS devices.
-- **`app/`**: Handheld Android Application
-  - [MainActivity.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/MainActivity.kt) - Entry Activity handling biometric authentication, NavigationSuiteScaffold routing, widget alarm scheduling, and app navigation.
-  - [DashboardScreen.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/dashboard/DashboardScreen.kt) - Main dashboard UI including profiles, account cards, transaction history, and settings.
-  - [AnalyticsScreen.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/analytics/AnalyticsScreen.kt) & [AnalyticsViewModel.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/analytics/AnalyticsViewModel.kt) - Financial insights dashboard and interactive Compose Canvas charts.
-  - [ChatScreen.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/chat/ChatScreen.kt) & [ChatViewModel.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/ui/chat/ChatViewModel.kt) - AI Assistant chat UI and LiteRT engine lifecycle management.
-  - [BankWidgetProvider.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/app/src/main/java/com/example/receiver/BankWidgetProvider.kt) - Jetpack Glance Widget provider, biometric lock evaluation, and session expiry checks.
-- **`wear/`**: Wear OS Smartwatch Application
-  - [BankTileService.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/tile/BankTileService.kt) - Smartwatch tile provider for account overview and balances.
-  - [WearBankingAppUi.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/wear/presentation/WearBankingAppUi.kt) - Wear Compose UI entry point.
-  - `transactions/`: Screens for Account Picker, Transactions List, Details, and Connection Settings.
-  - [WearSettingsListenerService.kt](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/wear/src/main/java/com/example/wear/service/WearSettingsListenerService.kt) - Listens for incoming credential sync events from the Android handheld app.
-- **`iosApp/`**: Native iOS Application
-  - [ContentView.swift](file:///Users/nickc/AndroidStudioProjects/InvestecBankingWidget/iosApp/iosApp/ContentView.swift) - SwiftUI user interface consuming the KMP `shared` framework.
+- **`shared/`**: KMP Shared Data & Sync Module (`minSdk 26`, `compileSdk 37`)
+  - [InvestecApiService.kt](shared/src/commonMain/kotlin/com/example/data/api/InvestecApiService.kt) — Thread-safe Ktor HTTP client cache and Investec OpenAPI service endpoints.
+  - [Models.kt](shared/src/commonMain/kotlin/com/example/data/model/Models.kt) — Room entities and Kotlinx Serialization DTOs for accounts, balances, transactions, beneficiaries, payments, transfers, and cards.
+  - [BankDatabase.kt](shared/src/commonMain/kotlin/com/example/data/local/BankDatabase.kt) — Multiplatform Room database and DAOs.
+  - [BankRepository.kt](shared/src/commonMain/kotlin/com/example/data/repository/BankRepository.kt) — Offline-first sync coordinator, credential resolution, profile filtering, and payment/transfer actions.
+  - [SecurePreferences.kt](shared/src/androidMain/kotlin/com/example/data/repository/SecurePreferences.kt) — AndroidKeyStore AES-256-GCM encrypted `SharedPreferences` implementation.
+  - [AndroidKeyValueSettings.kt](shared/src/androidMain/kotlin/com/example/data/repository/AndroidKeyValueSettings.kt) — Unified non-blocking settings wrapper combining `SecurePreferences`, `DataStore`, and build-injected sandbox defaults.
+  - [PlatformUtils.kt](shared/src/commonMain/kotlin/com/example/data/repository/PlatformUtils.kt) — Cross-platform date range, timestamp, and lock abstractions.
+  - [WearSettingsSyncHelper.kt](shared/src/androidMain/kotlin/com/example/data/sync/WearSettingsSyncHelper.kt) — Transient Wearable DataLayer credential sync between handheld and watch.
+- **`app/`**: Handheld Android Application (`minSdk 36`, `targetSdk 37`)
+  - [MainActivity.kt](app/src/main/java/com/example/MainActivity.kt) — Biometric authentication gate, adaptive `NavigationSuiteScaffold`, widget lock lifecycle, and Home / Analytics / AI Chat routing.
+  - [FoldableWindowState.kt](app/src/main/java/com/example/ui/adaptive/FoldableWindowState.kt) — WindowSizeClass & hinge posture detection (`Flat`, `BookMode`, `TabletopMode`) and adaptive split layouts.
+  - [DashboardScreen.kt](app/src/main/java/com/example/ui/dashboard/DashboardScreen.kt) & [DashboardViewModel.kt](app/src/main/java/com/example/ui/dashboard/DashboardViewModel.kt) — Profile selector, account cards, transaction feed, payments/transfers, and API settings.
+  - [AnalyticsScreen.kt](app/src/main/java/com/example/ui/analytics/AnalyticsScreen.kt) & [AnalyticsViewModel.kt](app/src/main/java/com/example/ui/analytics/AnalyticsViewModel.kt) — Financial insights dashboard and Compose Canvas charts.
+  - [ChatScreen.kt](app/src/main/java/com/example/ui/chat/ChatScreen.kt), [ChatViewModel.kt](app/src/main/java/com/example/ui/chat/ChatViewModel.kt), [LiteRtEngineManager.kt](app/src/main/java/com/example/data/ai/LiteRtEngineManager.kt), [ModelDownloadManager.kt](app/src/main/java/com/example/data/ai/ModelDownloadManager.kt), & [BankingToolSet.kt](app/src/main/java/com/example/data/ai/BankingToolSet.kt) — On-device Gemma 4 chat assistant and model management.
+  - [BankWidgetProvider.kt](app/src/main/java/com/example/receiver/BankWidgetProvider.kt) & [WidgetLockManager.kt](app/src/main/java/com/example/security/WidgetLockManager.kt) — Responsive Jetpack Glance home screen widget and biometric lock/timeout coordination.
+- **`wear/`**: Wear OS Smartwatch Application (`minSdk 30`, `targetSdk 37`)
+  - [BankWearWidget.kt](wear/src/main/java/com/example/wear/widget/BankWearWidget.kt) — Glance Wear & Remote Compose widget (`SMALL` / `LARGE`) with masked account summary and one-tap refresh.
+  - [WearBankingAppUi.kt](wear/src/main/java/com/example/wear/presentation/WearBankingAppUi.kt) — Wear Compose Material 3 Expressive + Navigation 3 UI entry point.
+  - `presentation/transactions/` — Account Picker, Transactions List, Transaction Detail, and Connection Settings screens.
+  - [WearSettingsListenerService.kt](wear/src/main/java/com/example/wear/service/WearSettingsListenerService.kt) — Wearable DataLayer listener receiving settings pushes from the handheld app.
 
 ---
 
 ## ⚙️ Getting Started
 
 ### 1. Prerequisites
-- **Android Studio** (Ladybug / Koala or newer recommended).
-- **Xcode** (15+ for running the iOS target).
-- **Android SDK 35/36** target compatibility.
-- An emulator or physical device supporting **Biometric Authentication**.
+- **Android Studio** with **AGP 9.5+** and **JDK 25** configured.
+- **Android SDK 37** (`compileSdk 37` / `targetSdk 37`; `:app` requires `minSdk 36`, `:wear` requires `minSdk 30`).
+- An emulator or physical device supporting **Biometric Authentication** (plus a Wear OS emulator/device for `:wear`).
 
-### 2. Set Up Local Gemma Model (LiteRT)
-The AI assistant runs on-device Google LiteRT models. You can select and download models directly in the app or push them manually:
-1. **In-App Model Manager (Recommended)**: Open the **Chat** tab and tap the **Model Downloader** icon in the top app bar to download either **gemma-4-e2b-it** (~1.5 GB) or **gemma-4-e4b-it** (~3.2 GB) directly to your device.
-2. **Manual ADB Option**: You can also push a model file directly to the device local tmp directory:
+### 2. Configure OpenAPI Credentials (Sandbox or Live)
+No API credentials are hardcoded in source code.
+
+#### Developer Sandbox Mode
+To enable **Sandbox Mode** (`https://openapisandbox.investec.com`), add the three keys from [.env.example](.env.example) into your gitignored `local.properties` file (or export them as environment variables) **before building**:
+```properties
+INVESTEC_SANDBOX_CLIENT_ID=<your-sandbox-client-id>
+INVESTEC_SANDBOX_CLIENT_SECRET=<your-sandbox-client-secret>
+INVESTEC_SANDBOX_API_KEY=<your-sandbox-api-key>
+```
+> **Note:** Both `:app` and `:wear` inject these values into `BuildConfig.SANDBOX_*` at compile time. If they are left unset and no credentials are stored in app settings, Sandbox sync will fail with `Incomplete credentials. Please update settings.`
+
+#### Live Investec OpenAPI Mode
+1. Open the app and tap the **Settings** (gear) icon in the top right.
+2. Disable **Developer Sandbox Mode**.
+3. Enter your **Client ID**, **Client Secret**, and **x-api-key** from the [Investec Developer Portal](https://developer.investec.com/).
+4. Tap **Apply & Sync** to store them in AndroidKeyStore-encrypted preferences, sync to Wear OS, and fetch your live accounts and transactions.
+
+### 3. Set Up Local Gemma 4 Model (LiteRT-LM)
+The AI assistant runs on-device Google LiteRT-LM models:
+1. **In-App Model Manager (Recommended)**: Open the **Chat** tab and tap the **Model Downloader** icon in the top app bar to download either **Gemma 4 (2B IT)** (`~1.5 GB`) or **Gemma 4 (4B IT)** (`~3.2 GB`) over HTTPS from Hugging Face.
+2. **Manual ADB Sideload (Debug Builds Only)**: Push a `.litertlm` file to `/data/local/tmp/` for local testing:
    ```bash
    adb push gemma-4-E2B-it.litertlm /data/local/tmp/
    # or
    adb push gemma-4-E4B-it.litertlm /data/local/tmp/
    ```
 
-### 3. Open API Credentials Setup
-The application comes preconfigured to run in **Sandbox Mode** using open-access sandboxed credentials.
-To connect to your live Investec accounts:
-1. Open the app and tap the **Settings** (gear) icon in the top right.
-2. Disable **Developer Sandbox Mode**.
-3. Supply your **Client ID**, **Client Secret**, and **x-api-key** obtained from the [Investec Developer Portal](https://developer.investec.com/).
-4. Tap **Apply & Sync** to fetch your actual accounts and transactions securely.
-
 ### 4. Building Project Targets
 - **Android Handheld App**: `./gradlew :app:assembleDebug`
 - **Wear OS Smartwatch App**: `./gradlew :wear:assembleDebug`
-- **iOS App**: Open `iosApp/iosApp.xcodeproj` in Xcode and build/run `iosApp`.
 
 ---
 
 ## 🧪 Testing
 
-The project is integrated with:
-- **Compose UI Tests** and **Robolectric** for local behavior verification.
-- **Roborazzi** for screenshot testing.
-- To run unit and viewmodel tests across modules:
-  ```bash
-  ./gradlew test
-  ```
+The project includes JVM unit tests, Compose UI tests, **Robolectric** tests, and **Roborazzi** screenshot tests covering ViewModels, foldable window postures and layouts, widget locking, AI tool execution, model downloads, and the Wear OS app/widget:
+
+```bash
+# Run unit tests across handheld and Wear OS modules
+./gradlew :app:testDebugUnitTest :wear:testDebugUnitTest
+```
 
 ---
 
 ## 🗺️ Roadmap Status
 
-- [x] **Android App & Jetpack Glance Widget**
-- [x] **Kotlin Multiplatform (KMP) Shared Data Core**
+- [x] **Android App & Responsive Jetpack Glance Widget**
+- [x] **Kotlin Multiplatform (KMP) Shared Data Core (Android + Wear OS)**
 - [x] **Financial Analytics & Compose Canvas Charts**
-- [x] **Wear OS Smartwatch App & Watch Tile**
-- [x] **iOS Native SwiftUI Application**
-- [ ] **iOS Chat Implementation**
+- [x] **Foldable & Large-Screen Adaptive UI (Galaxy Z Fold 8 Cover, Main, Book, & Flex Modes)**
+- [x] **Wear OS Smartwatch App (M3 Expressive + Navigation 3) & Glance Wear Widget**
+- [x] **Security Hardening (AndroidKeyStore AES-256-GCM, Zero Hardcoded Secrets, HTTPS Enforcement) & KDocs**
 
 ---
 

@@ -6,33 +6,20 @@ plugins {
 }
 
 kotlin {
+    compilerOptions {
+        freeCompilerArgs.add("-Xexpect-actual-classes")
+        allWarningsAsErrors.set(true)
+    }
+
     android {
         namespace = "com.example.shared"
-        compileSdk = 36
+        compileSdk = 37
         minSdk = 26
 
-        compilerOptions {
-            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_21)
-        }
-    }
-    
-    val isXcodeInstalled = System.getProperty("os.name").lowercase().contains("mac") && runCatching {
-        providers.exec {
-            commandLine("xcodebuild", "-version")
-            isIgnoreExitValue = true
-        }.result.get().exitValue == 0
-    }.getOrDefault(false)
+        withHostTest {}
 
-    listOf(
-        iosX64(),
-        iosArm64(),
-        iosSimulatorArm64()
-    ).forEach {
-        if (isXcodeInstalled) {
-            it.binaries.framework {
-                baseName = "shared"
-                isStatic = true
-            }
+        compilerOptions {
+            jvmTarget.set(org.jetbrains.kotlin.gradle.dsl.JvmTarget.JVM_25)
         }
     }
     
@@ -50,17 +37,11 @@ kotlin {
         androidMain.dependencies {
             implementation(libs.ktor.client.okhttp)
             implementation(libs.play.services.wearable)
-        }
-        
-        iosMain.dependencies {
-            implementation(libs.ktor.client.darwin)
+            implementation(libs.androidx.datastore.preferences)
         }
     }
 }
 
 dependencies {
     add("kspAndroid", libs.androidx.room.compiler)
-    add("kspIosX64", libs.androidx.room.compiler)
-    add("kspIosArm64", libs.androidx.room.compiler)
-    add("kspIosSimulatorArm64", libs.androidx.room.compiler)
 }

@@ -12,8 +12,11 @@ import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.distinctUntilChanged
 import kotlinx.coroutines.flow.filterNotNull
 import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.onEach
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import javax.inject.Inject
@@ -23,8 +26,12 @@ import com.example.data.repository.KeyValueSettings
 import com.example.data.sync.WearSettingsSyncHelper
 import dagger.hilt.android.qualifiers.ApplicationContext
 
+/** UI state contract for the handheld [DashboardScreen]. */
 sealed interface DashboardUiState {
+    /** Initial loading state while accounts are being fetched. */
     data object Loading : DashboardUiState
+
+    /** Populated state containing profile-scoped [accounts], active selection, and available [profiles]. */
     data class Success(
         val accounts: List<BankAccountEntity>,
         val selectedAccount: BankAccountEntity?,
@@ -32,9 +39,14 @@ sealed interface DashboardUiState {
         val selectedProfileId: String? = null
     ) : DashboardUiState
 
+    /** Error state carrying a user-facing failure [message]. */
     data class Error(val message: String) : DashboardUiState
 }
 
+/**
+ * ViewModel backing [DashboardScreen], managing Investec profile/account selection, reactive Room
+ * observations, OpenAPI synchronization, credential updates, and Wear OS settings pushes.
+ */
 @OptIn(ExperimentalCoroutinesApi::class)
 @HiltViewModel
 class DashboardViewModel @Inject constructor(
@@ -105,21 +117,18 @@ class DashboardViewModel @Inject constructor(
             // Find the selected account, defaulting to the first account of the active profile
             val activeAccount = filteredAccounts.find { it.accountId == selectAccountId } ?: filteredAccounts.firstOrNull()
 
-            // Synchronize the backing state values
-            if (_selectedProfileId.value != activeProfileId) {
-                _selectedProfileId.value = activeProfileId
-                repository.setSelectedProfileId(activeProfileId)
-            }
-            if (activeAccount != null && _selectedAccountId.value != activeAccount.accountId) {
-                _selectedAccountId.value = activeAccount.accountId
-            }
-
             DashboardUiState.Success(
                 accounts = filteredAccounts,
                 selectedAccount = activeAccount,
                 profiles = profilesList,
                 selectedProfileId = activeProfileId
             )
+        }
+    }.onEach { state ->
+        if (state is DashboardUiState.Success && state.selectedProfileId != null) {
+            if (repository.getSelectedProfileId() != state.selectedProfileId) {
+                repository.setSelectedProfileId(state.selectedProfileId)
+            }
         }
     }.stateIn(
         scope = viewModelScope,
@@ -128,7 +137,9 @@ class DashboardViewModel @Inject constructor(
     )
 
     // [OPTIMIZATION] Observe transactions for selected account separately to avoid nested fetches in combine
-    val selectedAccountTransactions: StateFlow<List<TransactionEntity>> = _selectedAccountId
+    val selectedAccountTransactions: StateFlow<List<TransactionEntity>> = uiState
+        .map { (it as? DashboardUiState.Success)?.selectedAccount?.accountId }
+        .distinctUntilChanged()
         .filterNotNull()
         .flatMapLatest { accountId ->
             repository.getLastFiveTransactionsFlow(accountId)
@@ -143,6 +154,7 @@ class DashboardViewModel @Inject constructor(
         refreshData()
     }
 
+    /** Synchronizes accounts, balances, and recent transactions from the Investec OpenAPI. */
     fun refreshData() {
         viewModelScope.launch {
             _isRefreshing.value = true
@@ -157,6 +169,7 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    /** Switches the active Investec profile filter, pushes the update to Wear OS, and re-syncs. */
     fun selectProfile(profileId: String) {
         if (_selectedProfileId.value != profileId) {
             _selectedProfileId.value = profileId
@@ -167,10 +180,15 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    /** Selects the account whose recent transactions are displayed on the dashboard. */
     fun selectAccount(accountId: String) {
         _selectedAccountId.value = accountId
     }
 
+    /**
+     * Persists updated API mode and credentials, resets stale profile selection, pushes settings
+     * to Wear OS, and triggers an immediate data sync.
+     */
     fun updateSettings(useSandbox: Boolean, clientId: String, secret: String, apiKey: String) {
         viewModelScope.launch {
             repository.setUseSandbox(useSandbox)
@@ -195,6 +213,7 @@ class DashboardViewModel @Inject constructor(
         }
     }
 
+    /** Clears the transient sync status snackbar message. */
     fun clearMessage() {
         _syncMessage.value = null
     }

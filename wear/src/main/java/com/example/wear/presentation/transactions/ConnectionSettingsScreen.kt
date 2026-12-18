@@ -1,21 +1,46 @@
 package com.example.wear.presentation.transactions
 
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.*
+import androidx.compose.foundation.gestures.Orientation
+import androidx.compose.foundation.gestures.scrollable
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.rememberOverscrollEffect
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.PhoneAndroid
+import androidx.compose.material.icons.rounded.Security
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.platform.LocalScrollCaptureInProgress
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
-import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.wear.compose.foundation.lazy.ScalingLazyColumn
-import androidx.wear.compose.foundation.lazy.rememberScalingLazyListState
-import androidx.wear.compose.material.*
-import com.example.wear.presentation.theme.*
+import androidx.wear.compose.foundation.lazy.TransformingLazyColumn
+import androidx.wear.compose.foundation.lazy.rememberTransformingLazyColumnState
+import androidx.wear.compose.material3.AppScaffold
+import androidx.wear.compose.material3.ButtonDefaults
+import androidx.wear.compose.material3.CardDefaults
+import androidx.wear.compose.material3.EdgeButton
+import androidx.wear.compose.material3.FilledTonalButton
+import androidx.wear.compose.material3.Icon
+import androidx.wear.compose.material3.ListHeader
+import androidx.wear.compose.material3.ListHeaderDefaults
+import androidx.wear.compose.material3.MaterialTheme
+import androidx.wear.compose.material3.ScreenScaffold
+import androidx.wear.compose.material3.ScrollIndicator
+import androidx.wear.compose.material3.SurfaceTransformation
+import androidx.wear.compose.material3.SwitchButton
+import androidx.wear.compose.material3.Text
+import androidx.wear.compose.material3.TitleCard
+import androidx.wear.compose.material3.lazy.rememberTransformationSpec
+import androidx.wear.compose.material3.lazy.transformedHeight
+import androidx.wear.compose.ui.tooling.preview.WearPreviewDevices
+import com.example.wear.presentation.theme.WearBankingTheme
 
+/**
+ * Wear OS Material 3 Expressive settings screen for toggling between Sandbox and live Secure API
+ * modes via [SwitchButton] and triggering on-demand credential sync from the paired handheld app.
+ */
 @Composable
 fun ConnectionSettingsScreen(
     useSandbox: Boolean,
@@ -27,201 +52,225 @@ fun ConnectionSettingsScreen(
     onFetchCredentials: () -> Unit,
     onBackClicked: () -> Unit
 ) {
-    val listState = rememberScalingLazyListState()
+    val columnState = rememberTransformingLazyColumnState()
+    val transformationSpec = rememberTransformationSpec()
 
-    Scaffold(
-        timeText = { TimeText() },
-        positionIndicator = { PositionIndicator(scalingLazyListState = listState) },
-        vignette = { Vignette(vignettePosition = VignettePosition.TopAndBottom) }
-    ) {
-        ScalingLazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .background(Color.Black),
-            state = listState,
-            horizontalAlignment = Alignment.CenterHorizontally,
-            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 24.dp)
+    ScreenScaffold(
+        scrollState = columnState,
+        scrollIndicator = {
+            if (!LocalScrollCaptureInProgress.current) {
+                ScrollIndicator(state = columnState)
+            }
+        },
+        edgeButton = {
+            EdgeButton(
+                onClick = onBackClicked,
+                modifier = Modifier.scrollable(
+                    columnState,
+                    orientation = Orientation.Vertical,
+                    reverseDirection = true,
+                    overscrollEffect = rememberOverscrollEffect()
+                )
+            ) {
+                Icon(
+                    imageVector = Icons.Rounded.Check,
+                    contentDescription = "Done",
+                    modifier = Modifier.size(ButtonDefaults.IconSize)
+                )
+            }
+        }
+    ) { contentPadding ->
+        TransformingLazyColumn(
+            modifier = Modifier.fillMaxSize(),
+            state = columnState,
+            contentPadding = contentPadding
         ) {
-            // Title
             item {
-                Text(
-                    text = "SETTINGS",
-                    fontSize = 11.sp,
-                    color = InvestecGold,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.5.sp
-                )
-            }
-
-            // Current Active Mode Card
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Card(
-                    onClick = { onToggleSandbox(!useSandbox) },
-                    backgroundPainter = CardDefaults.cardBackgroundPainter(
-                        startBackgroundColor = if (useSandbox) InvestecNavy else Color(0xFF0F382C),
-                        endBackgroundColor = if (useSandbox) InvestecNavy else Color(0xFF0F382C)
-                    ),
-                    modifier = Modifier.fillMaxWidth()
+                ListHeader(
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ListHeaderDefaults.minimumTopListContentPadding)
                 ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        modifier = Modifier.padding(4.dp)
-                    ) {
-                        Text(
-                            text = if (useSandbox) "SANDBOX MODE" else "SECURE API MODE",
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = if (useSandbox) InvestecGold else CreditGreen
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = if (useSandbox) "openapisandbox.investec.com" else "openapi.investec.com",
-                            fontSize = 8.sp,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                    }
-                }
-            }
-
-            // Toggle Switcher between Sandbox & Secure API
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                ToggleChip(
-                    checked = !useSandbox, // checked = Secure API active
-                    onCheckedChange = { isSecureApi ->
-                        onToggleSandbox(!isSecureApi)
-                    },
-                    label = {
-                        Text(
-                            text = if (!useSandbox) "Secure API Mode" else "Sandbox Mode",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                    },
-                    secondaryLabel = {
-                        Text(
-                            text = if (!useSandbox) "Production Investec API" else "Investec Demo Sandbox",
-                            fontSize = 9.sp,
-                            color = TextSecondary
-                        )
-                    },
-                    toggleControl = {
-                        Switch(
-                            checked = !useSandbox,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = CreditGreen,
-                                checkedTrackColor = CreditGreen.copy(alpha = 0.5f)
-                            )
-                        )
-                    },
-                    colors = ToggleChipDefaults.toggleChipColors(
-                        checkedStartBackgroundColor = CardBackground,
-                        checkedEndBackgroundColor = CardBackground,
-                        uncheckedStartBackgroundColor = CardBackground,
-                        uncheckedEndBackgroundColor = CardBackground
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // Android App Credentials Summary Card
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Card(
-                    onClick = onFetchCredentials,
-                    backgroundPainter = CardDefaults.cardBackgroundPainter(
-                        startBackgroundColor = SurfaceDark,
-                        endBackgroundColor = SurfaceDark
-                    ),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.Start,
-                        modifier = Modifier.padding(2.dp)
-                    ) {
-                        Text(
-                            text = "ANDROID APP CREDENTIALS",
-                            fontSize = 9.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = InvestecBlueAccent
-                        )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = "Client ID: $clientIdMasked",
-                            fontSize = 9.sp,
-                            color = TextSecondary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
-                        )
-                        Text(
-                            text = if (hasCredentials) "Secret & Key: Stored" else "Credentials: Not Configured",
-                            fontSize = 9.sp,
-                            color = if (hasCredentials) CreditGreen else DebitRed
-                        )
-                    }
-                }
-            }
-
-            // Action Chip: Fetch credentials from phone
-            item {
-                Spacer(modifier = Modifier.height(4.dp))
-                Chip(
-                    onClick = onFetchCredentials,
-                    enabled = !isSyncing,
-                    label = {
-                        Text(
-                            text = if (isSyncing) "Fetching..." else "Fetch from App",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 11.sp,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center
-                        )
-                    },
-                    secondaryLabel = {
-                        Text(
-                            text = "Get credentials from Android app",
-                            fontSize = 8.sp,
-                            color = TextSecondary,
-                            modifier = Modifier.fillMaxWidth(),
-                            textAlign = TextAlign.Center
-                        )
-                    },
-                    colors = ChipDefaults.secondaryChipColors(),
-                    modifier = Modifier.fillMaxWidth()
-                )
-            }
-
-            // Status message (if any)
-            if (statusMessage != null) {
-                item {
-                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
-                        text = statusMessage,
-                        fontSize = 9.sp,
-                        color = InvestecBlueAccent,
-                        textAlign = TextAlign.Center,
-                        modifier = Modifier.padding(horizontal = 8.dp)
+                        text = "Connection",
+                        color = MaterialTheme.colorScheme.secondary
                     )
                 }
             }
 
-            // Back button
+            // Active Endpoint Summary Card
             item {
-                Spacer(modifier = Modifier.height(10.dp))
-                CompactChip(
-                    onClick = onBackClicked,
-                    label = {
-                        Text(
-                            text = "Done",
-                            fontWeight = FontWeight.Bold
+                TitleCard(
+                    onClick = { onToggleSandbox(!useSandbox) },
+                    colors = if (useSandbox) {
+                        CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.primaryContainer,
+                            titleColor = MaterialTheme.colorScheme.secondary,
+                            contentColor = MaterialTheme.colorScheme.onPrimaryContainer
+                        )
+                    } else {
+                        CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+                            titleColor = MaterialTheme.colorScheme.tertiary,
+                            contentColor = MaterialTheme.colorScheme.onTertiaryContainer
                         )
                     },
-                    colors = ChipDefaults.primaryChipColors()
+                    title = {
+                        Text(
+                            text = if (useSandbox) "SANDBOX MODE" else "SECURE API MODE",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
+                ) {
+                    Text(
+                        text = if (useSandbox) "openapisandbox.investec.com" else "openapi.investec.com",
+                        style = MaterialTheme.typography.bodySmall,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+
+            // SwitchButton for Secure API vs Sandbox Mode
+            item {
+                SwitchButton(
+                    checked = !useSandbox,
+                    onCheckedChange = { isSecureApi -> onToggleSandbox(!isSecureApi) },
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.Security,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = "Secure API",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    secondaryLabel = {
+                        Text(
+                            text = if (!useSandbox) "Live Investec API" else "Demo Sandbox",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
                 )
             }
+
+            // Credentials Status Card
+            item {
+                TitleCard(
+                    onClick = onFetchCredentials,
+                    title = {
+                        Text(
+                            text = "Phone Credentials",
+                            color = MaterialTheme.colorScheme.primary,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(CardDefaults.minimumVerticalListContentPadding)
+                ) {
+                    Text(
+                        text = "Client: $clientIdMasked",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = if (hasCredentials) "Credentials stored" else "Not configured",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = if (hasCredentials) {
+                            MaterialTheme.colorScheme.tertiary
+                        } else {
+                            MaterialTheme.colorScheme.error
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
+
+            // Action Button: Sync credentials from Phone
+            item {
+                FilledTonalButton(
+                    onClick = onFetchCredentials,
+                    enabled = !isSyncing,
+                    icon = {
+                        Icon(
+                            imageVector = Icons.Rounded.PhoneAndroid,
+                            contentDescription = null,
+                            modifier = Modifier.size(ButtonDefaults.IconSize)
+                        )
+                    },
+                    label = {
+                        Text(
+                            text = if (isSyncing) "Syncing..." else "Sync from Phone",
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    },
+                    transformation = SurfaceTransformation(transformationSpec),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .transformedHeight(this, transformationSpec)
+                        .minimumVerticalContentPadding(ButtonDefaults.minimumVerticalListContentPadding)
+                )
+            }
+
+            // Status feedback message
+            if (statusMessage != null) {
+                item {
+                    Text(
+                        text = statusMessage,
+                        style = MaterialTheme.typography.bodyExtraSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .transformedHeight(this, transformationSpec)
+                    )
+                }
+            }
+        }
+    }
+}
+
+@WearPreviewDevices
+@Composable
+private fun ConnectionSettingsScreenPreview() {
+    WearBankingTheme(useDynamicColor = false) {
+        AppScaffold {
+            ConnectionSettingsScreen(
+                useSandbox = true,
+                hasCredentials = true,
+                clientIdMasked = "yAxz...A5eY",
+                statusMessage = "Credentials synced!",
+                isSyncing = false,
+                onToggleSandbox = {},
+                onFetchCredentials = {},
+                onBackClicked = {}
+            )
         }
     }
 }

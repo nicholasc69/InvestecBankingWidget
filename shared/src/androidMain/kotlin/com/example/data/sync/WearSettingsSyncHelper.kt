@@ -11,6 +11,13 @@ import com.google.android.gms.wearable.DataMapItem
 import com.google.android.gms.wearable.PutDataMapRequest
 import com.google.android.gms.wearable.Wearable
 
+/**
+ * Coordinates transient synchronization of Investec API settings and credentials between the
+ * handheld Android app and Wear OS companion app via Google Play Services Wearable DataLayer.
+ *
+ * Synced DataItems are deleted immediately after Wear OS consumes them to avoid leaving
+ * credentials persisted in Play Services DataLayer storage.
+ */
 object WearSettingsSyncHelper {
     private const val TAG = "WearSettingsSyncHelper"
     const val SETTINGS_PATH = "/investec_api_settings"
@@ -18,8 +25,8 @@ object WearSettingsSyncHelper {
 
     const val KEY_USE_SANDBOX = "use_sandbox"
     const val KEY_CLIENT_ID = "client_id"
-    const val KEY_CLIENT_SECRET = "client_secret"
-    const val KEY_API_KEY = "api_key"
+    const val FIELD_CLIENT_CREDENTIAL = "client_secret"
+    const val FIELD_API_HEADER = "api_key"
     const val KEY_SELECTED_PROFILE_ID = "selected_profile_id"
     const val KEY_TIMESTAMP = "timestamp"
 
@@ -30,13 +37,13 @@ object WearSettingsSyncHelper {
         try {
             val useSandbox = settings.getBoolean(KEY_USE_SANDBOX, true)
             var clientId = settings.getString(KEY_CLIENT_ID, "")
-            var clientSecret = settings.getString(KEY_CLIENT_SECRET, "")
-            var apiKey = settings.getString(KEY_API_KEY, "")
+            var clientSecret = settings.getString(FIELD_CLIENT_CREDENTIAL, "")
+            var apiKey = settings.getString(FIELD_API_HEADER, "")
 
             if (useSandbox && (clientId.isBlank() || clientSecret.isBlank() || apiKey.isBlank())) {
-                val defaultCid = settings.getString("default_sandbox_client_id", BankRepository.DEFAULT_SANDBOX_CLIENT_ID)
-                val defaultSec = settings.getString("default_sandbox_client_secret", BankRepository.DEFAULT_SANDBOX_CLIENT_SECRET)
-                val defaultKey = settings.getString("default_sandbox_api_key", BankRepository.DEFAULT_SANDBOX_API_KEY)
+                val defaultCid = settings.getString(BankRepository.PREF_SANDBOX_CLIENT_ID, "")
+                val defaultSec = settings.getString(BankRepository.PREF_SANDBOX_CREDENTIAL, "")
+                val defaultKey = settings.getString(BankRepository.PREF_SANDBOX_HEADER, "")
                 if (clientId.isBlank()) clientId = defaultCid
                 if (clientSecret.isBlank()) clientSecret = defaultSec
                 if (apiKey.isBlank()) apiKey = defaultKey
@@ -45,8 +52,8 @@ object WearSettingsSyncHelper {
             val request = PutDataMapRequest.create(SETTINGS_PATH).apply {
                 dataMap.putBoolean(KEY_USE_SANDBOX, useSandbox)
                 dataMap.putString(KEY_CLIENT_ID, clientId)
-                dataMap.putString(KEY_CLIENT_SECRET, clientSecret)
-                dataMap.putString(KEY_API_KEY, apiKey)
+                dataMap.putString(FIELD_CLIENT_CREDENTIAL, clientSecret)
+                dataMap.putString(FIELD_API_HEADER, apiKey)
                 dataMap.putString(KEY_SELECTED_PROFILE_ID, settings.getString(KEY_SELECTED_PROFILE_ID, ""))
                 dataMap.putLong(KEY_TIMESTAMP, System.currentTimeMillis())
             }.asPutDataRequest().setUrgent()
@@ -73,14 +80,14 @@ object WearSettingsSyncHelper {
                 val dataMap = DataMapItem.fromDataItem(event.dataItem).dataMap
                 val useSandbox = dataMap.getBoolean(KEY_USE_SANDBOX, true)
                 val clientId = dataMap.getString(KEY_CLIENT_ID, "")
-                val clientSecret = dataMap.getString(KEY_CLIENT_SECRET, "")
-                val apiKey = dataMap.getString(KEY_API_KEY, "")
+                val clientSecret = dataMap.getString(FIELD_CLIENT_CREDENTIAL, "")
+                val apiKey = dataMap.getString(FIELD_API_HEADER, "")
                 val selectedProfileId = dataMap.getString(KEY_SELECTED_PROFILE_ID, "")
 
                 settings.setBoolean(KEY_USE_SANDBOX, useSandbox)
                 settings.setString(KEY_CLIENT_ID, clientId)
-                settings.setString(KEY_CLIENT_SECRET, clientSecret)
-                settings.setString(KEY_API_KEY, apiKey)
+                settings.setString(FIELD_CLIENT_CREDENTIAL, clientSecret)
+                settings.setString(FIELD_API_HEADER, apiKey)
                 settings.setString(KEY_SELECTED_PROFILE_ID, selectedProfileId)
                 updated = true
                 Log.d(TAG, "Updated local Wear settings from Phone DataLayer event")
@@ -105,16 +112,16 @@ object WearSettingsSyncHelper {
                             val dataMap = DataMapItem.fromDataItem(item).dataMap
                             val useSandbox = dataMap.getBoolean(KEY_USE_SANDBOX, true)
                             val clientId = dataMap.getString(KEY_CLIENT_ID, "")
-                            val clientSecret = dataMap.getString(KEY_CLIENT_SECRET, "")
-                            val apiKey = dataMap.getString(KEY_API_KEY, "")
+                            val clientSecret = dataMap.getString(FIELD_CLIENT_CREDENTIAL, "")
+                            val apiKey = dataMap.getString(FIELD_API_HEADER, "")
                             val selectedProfileId = dataMap.getString(KEY_SELECTED_PROFILE_ID, "")
 
-                            Log.d(TAG, "Extracted from DataLayer: useSandbox=$useSandbox, clientId=${clientId.take(4)}...")
+                            Log.d(TAG, "Extracted settings from DataLayer (useSandbox=$useSandbox)")
 
                             settings.setBoolean(KEY_USE_SANDBOX, useSandbox)
                             settings.setString(KEY_CLIENT_ID, clientId)
-                            settings.setString(KEY_CLIENT_SECRET, clientSecret)
-                            settings.setString(KEY_API_KEY, apiKey)
+                            settings.setString(FIELD_CLIENT_CREDENTIAL, clientSecret)
+                            settings.setString(FIELD_API_HEADER, apiKey)
                             settings.setString(KEY_SELECTED_PROFILE_ID, selectedProfileId)
                             updated = true
                         }
@@ -122,6 +129,7 @@ object WearSettingsSyncHelper {
                     dataItems.release()
                     if (updated) {
                         Log.d(TAG, "Fetched and applied Wear OS settings from DataLayer")
+                        clearSyncedSettingsFromDataLayer(context)
                     } else {
                         Log.w(TAG, "No matching settings found in DataLayer")
                     }
@@ -135,6 +143,28 @@ object WearSettingsSyncHelper {
         } catch (e: Exception) {
             Log.e(TAG, "Error fetching settings from DataLayer: ${e.message}", e)
             onSettingsFetched?.invoke()
+        }
+    }
+
+    /**
+     * Deletes the transient settings DataItem from the Wearable DataLayer once consumed
+     * so sensitive credentials do not persist indefinitely in Play Services DataLayer storage.
+     */
+    fun clearSyncedSettingsFromDataLayer(context: Context) {
+        try {
+            val uri = Uri.Builder()
+                .scheme("wear")
+                .path(SETTINGS_PATH)
+                .build()
+            Wearable.getDataClient(context).deleteDataItems(uri)
+                .addOnSuccessListener { count ->
+                    Log.d(TAG, "Cleared $count transient settings DataItem(s) from DataLayer")
+                }
+                .addOnFailureListener { e ->
+                    Log.w(TAG, "Failed to clear settings DataItem from DataLayer: ${e.message}")
+                }
+        } catch (e: Exception) {
+            Log.w(TAG, "Error clearing settings DataItem from DataLayer: ${e.message}")
         }
     }
 

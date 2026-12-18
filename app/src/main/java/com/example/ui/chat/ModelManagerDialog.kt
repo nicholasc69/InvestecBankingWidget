@@ -3,17 +3,19 @@ package com.example.ui.chat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
@@ -49,16 +51,25 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.data.ai.DownloadState
+import com.example.data.ai.InferenceBackendPreference
 import com.example.data.ai.ModelCatalog
 import com.example.data.ai.ModelInfo
+import com.example.ui.adaptive.FoldableLayoutMode
+import com.example.ui.adaptive.currentFoldableWindowState
 import java.util.Locale
 
+/**
+ * Adaptive modal dialog for downloading, cancelling, deleting, and switching local Gemma LiteRT-LM
+ * models managed by [com.example.data.ai.ModelDownloadManager].
+ */
 @Composable
 fun ModelManagerDialog(
     downloadStates: Map<String, DownloadState>,
@@ -67,32 +78,47 @@ fun ModelManagerDialog(
     onDownloadModel: (ModelInfo, customUrl: String?) -> Unit,
     onCancelDownload: (String) -> Unit,
     onDeleteModel: (String) -> Unit,
-    onSelectModel: (String) -> Unit
+    onSelectModel: (String) -> Unit,
+    backendPreference: InferenceBackendPreference = InferenceBackendPreference.GPU_AUTO,
+    activeBackendLabel: String = "GPU",
+    onSelectBackendPreference: (InferenceBackendPreference) -> Unit = {}
 ) {
+    val foldableState = currentFoldableWindowState()
+    val maxDialogWidth = when (foldableState.layoutMode) {
+        FoldableLayoutMode.COMPACT_COVER -> 420.dp
+        FoldableLayoutMode.MEDIUM_UNFOLDED -> 580.dp
+        FoldableLayoutMode.EXPANDED_UNFOLDED -> 760.dp
+    }
+    val widthFraction = if (foldableState.isCoverCompact) 0.94f else 0.88f
+
     Dialog(
         onDismissRequest = onDismiss,
         properties = DialogProperties(usePlatformDefaultWidth = false)
     ) {
         Surface(
             modifier = Modifier
-                .fillMaxWidth(0.92f)
-                .padding(vertical = 16.dp),
+                .fillMaxWidth(widthFraction)
+                .widthIn(max = maxDialogWidth)
+                .padding(vertical = 16.dp)
+                .testTag("model_manager_surface"),
             shape = RoundedCornerShape(24.dp),
             color = Color(0xFFF3F4F9),
             tonalElevation = 6.dp
         ) {
             Column(
                 modifier = Modifier
-                    .padding(20.dp)
+                    .padding(if (foldableState.isCoverCompact) 16.dp else 20.dp)
                     .fillMaxWidth()
             ) {
-                // Header Row
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.weight(1f)
+                    ) {
                         Box(
                             modifier = Modifier
                                 .size(40.dp)
@@ -112,12 +138,16 @@ fun ModelManagerDialog(
                             Text(
                                 text = "Gemma Model Manager",
                                 style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = Color(0xFF1A1C1E)
+                                color = Color(0xFF1A1C1E),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Google AI Edge LiteRT Models",
                                 style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFF44474E)
+                                color = Color(0xFF44474E),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
                             )
                         }
                     }
@@ -130,59 +160,155 @@ fun ModelManagerDialog(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(16.dp))
+                Spacer(modifier = Modifier.height(14.dp))
 
-                // Info banner about local files / adb
                 Card(
                     modifier = Modifier.fillMaxWidth(),
                     shape = RoundedCornerShape(12.dp),
                     colors = CardDefaults.cardColors(containerColor = Color(0xFFE0E2EC))
                 ) {
-                    Row(
+                    Column(
                         modifier = Modifier.padding(12.dp),
-                        verticalAlignment = Alignment.Top
+                        verticalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Info,
-                            contentDescription = null,
-                            tint = Color(0xFF001B3E),
-                            modifier = Modifier.size(18.dp).padding(top = 2.dp)
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Text(
-                            text = "Download model directly via app or push `.litertlm` file via ADB to `/data/local/tmp/`.",
-                            fontSize = 12.sp,
-                            color = Color(0xFF1A1C1E)
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Hardware Acceleration",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color(0xFF1A1C1E)
+                            )
+                            Text(
+                                text = "Active: $activeBackendLabel",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = Color(0xFF001B3E)
+                            )
+                        }
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            InferenceBackendPreference.entries.forEach { option ->
+                                val isSelected = option == backendPreference
+                                Surface(
+                                    onClick = { onSelectBackendPreference(option) },
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("backend_toggle_${option.storageKey}"),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = if (isSelected) Color(0xFF001B3E) else Color(0xFFFDFBFF),
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (isSelected) Color(0xFF001B3E) else Color(0xFFC4C6D0)
+                                    )
+                                ) {
+                                    Box(
+                                        modifier = Modifier.padding(vertical = 8.dp, horizontal = 6.dp),
+                                        contentAlignment = Alignment.Center
+                                    ) {
+                                        Text(
+                                            text = option.label,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (isSelected) Color.White else Color(0xFF1A1C1E),
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                        Row(verticalAlignment = Alignment.Top) {
+                            Icon(
+                                imageVector = Icons.Default.Info,
+                                contentDescription = null,
+                                tint = Color(0xFF001B3E),
+                                modifier = Modifier
+                                    .size(16.dp)
+                                    .padding(top = 2.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "GPU (Auto) uses OpenCL acceleration when available and falls back to 4-thread CPU automatically.",
+                                fontSize = 11.sp,
+                                color = Color(0xFF44474E)
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // List of Gemma models
-                LazyColumn(
-                    modifier = Modifier.weight(1f, fill = false),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
-                ) {
-                    items(ModelCatalog.ALL_MODELS) { model ->
-                        val state = downloadStates[model.id] ?: DownloadState.NotDownloaded
-                        val isSelected = model.id == selectedModelId
+                if (foldableState.isExpandedUnfolded && ModelCatalog.ALL_MODELS.size > 1) {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .testTag("model_manager_two_col"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(ModelCatalog.ALL_MODELS.chunked(2)) { rowModels ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(IntrinsicSize.Max),
+                                horizontalArrangement = Arrangement.spacedBy(12.dp)
+                            ) {
+                                rowModels.forEach { model ->
+                                    val state = downloadStates[model.id] ?: DownloadState.NotDownloaded
+                                    val isSelected = model.id == selectedModelId
+                                    ModelItemCard(
+                                        model = model,
+                                        downloadState = state,
+                                        isSelected = isSelected,
+                                        onDownload = { customUrl -> onDownloadModel(model, customUrl) },
+                                        onCancel = { onCancelDownload(model.id) },
+                                        onDelete = { onDeleteModel(model.id) },
+                                        onSelect = { onSelectModel(model.id) },
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .fillMaxHeight()
+                                    )
+                                }
+                                if (rowModels.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
+                                }
+                            }
+                        }
+                    }
+                } else {
+                    LazyColumn(
+                        modifier = Modifier
+                            .weight(1f, fill = false)
+                            .testTag("model_manager_single_col"),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
+                        items(
+                            items = ModelCatalog.ALL_MODELS,
+                            key = { it.id }
+                        ) { model ->
+                            val state = downloadStates[model.id] ?: DownloadState.NotDownloaded
+                            val isSelected = model.id == selectedModelId
 
-                        ModelItemCard(
-                            model = model,
-                            downloadState = state,
-                            isSelected = isSelected,
-                            onDownload = { customUrl -> onDownloadModel(model, customUrl) },
-                            onCancel = { onCancelDownload(model.id) },
-                            onDelete = { onDeleteModel(model.id) },
-                            onSelect = { onSelectModel(model.id) }
-                        )
+                            ModelItemCard(
+                                model = model,
+                                downloadState = state,
+                                isSelected = isSelected,
+                                onDownload = { customUrl -> onDownloadModel(model, customUrl) },
+                                onCancel = { onCancelDownload(model.id) },
+                                onDelete = { onDeleteModel(model.id) },
+                                onSelect = { onSelectModel(model.id) }
+                            )
+                        }
                     }
                 }
 
                 Spacer(modifier = Modifier.height(16.dp))
 
-                // Done Button
                 Button(
                     onClick = onDismiss,
                     modifier = Modifier
@@ -209,7 +335,8 @@ fun ModelItemCard(
     onDownload: (customUrl: String?) -> Unit,
     onCancel: () -> Unit,
     onDelete: () -> Unit,
-    onSelect: () -> Unit
+    onSelect: () -> Unit,
+    modifier: Modifier = Modifier.fillMaxWidth()
 ) {
     var showCustomUrl by remember { mutableStateOf(false) }
     var customUrlText by remember { mutableStateOf("") }
@@ -221,7 +348,7 @@ fun ModelItemCard(
     }
 
     Card(
-        modifier = Modifier.fillMaxWidth(),
+        modifier = modifier,
         shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) Color(0xFFD6E3FF) else Color(0xFFFDFBFF)
@@ -229,17 +356,22 @@ fun ModelItemCard(
         border = cardBorder
     ) {
         Column(modifier = Modifier.padding(16.dp)) {
-            // Model Title and Badges
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Row(verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    modifier = Modifier.weight(1f)
+                ) {
                     Text(
                         text = model.name,
                         style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = Color(0xFF1A1C1E)
+                        color = Color(0xFF1A1C1E),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Box(
@@ -258,6 +390,7 @@ fun ModelItemCard(
                 }
 
                 if (isSelected) {
+                    Spacer(modifier = Modifier.width(6.dp))
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(12.dp))
@@ -288,12 +421,13 @@ fun ModelItemCard(
                 text = "Size: ${model.sizeFormatted} • File: ${model.fileName}",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = Color(0xFF74777F)
+                color = Color(0xFF74777F),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
             )
 
             Spacer(modifier = Modifier.height(12.dp))
 
-            // State specific UI
             when (downloadState) {
                 is DownloadState.Downloaded -> {
                     Row(
@@ -374,17 +508,22 @@ fun ModelItemCard(
                             val speedMb = downloadState.speedBytesPerSec / (1024f * 1024f)
 
                             val detailText = if (downloadState.totalBytes > 0) {
-                                "$percentText% ($mbDownloaded MB / $mbTotal MB) • ${String.format(Locale.US, "%.1f", speedMb)} MB/s"
+                                "$percentText% ($mbDownloaded/$mbTotal MB) • ${String.format(Locale.US, "%.1f", speedMb)} MB/s"
                             } else {
-                                "$mbDownloaded MB downloaded • ${String.format(Locale.US, "%.1f", speedMb)} MB/s"
+                                "$mbDownloaded MB • ${String.format(Locale.US, "%.1f", speedMb)} MB/s"
                             }
 
                             Text(
                                 text = detailText,
                                 fontSize = 11.sp,
                                 color = Color(0xFF001B3E),
-                                fontWeight = FontWeight.SemiBold
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
                             )
+
+                            Spacer(modifier = Modifier.width(8.dp))
 
                             OutlinedButton(
                                 onClick = onCancel,
